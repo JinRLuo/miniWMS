@@ -4,10 +4,14 @@ const decimal = value => Math.round(Number(value) * 1000) / 1000
 function weight(value, preference, unit = '斤') {
   return String(Number((Number(value) * (preference === 'GRAM' && unit === '斤' ? 500 : 1)).toFixed(3)))
 }
-function quantityInput(raw, preference) {
+function quantityInput(raw, preference, fish = true) {
   const value = String(raw).trim()
-  if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('请输入大于 0 的操作重量')
+  if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('请输入大于 0 的操作' + (fish ? '重量' : '数量'))
   const number = Number(value)
+  if (!fish) {
+    if (!Number.isSafeInteger(number) || number <= 0 || number > 2147483647) throw new Error('操作数量必须为大于 0 的整数，且不能超过库存上限')
+    return number
+  }
   const base = preference === 'GRAM' ? number / 500 : number
   if (!Number.isFinite(base) || base <= 0 || base > 2147483647) throw new Error('操作重量超出允许范围')
   const fraction = (value.split('.')[1] || '').replace(/0+$/, '')
@@ -27,7 +31,7 @@ function scanToken(raw) {
   const text = decode(String(raw || '').trim())
   const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
   const match = text.match(new RegExp('(?:^|/m/slot/|[?&](?:token|scene)=)(' + uuid + ')(?:$|[?#&])', 'i'))
-  if (!match) throw new Error('未识别到 Mini WMS 格子二维码，请扫描格子标签')
+  if (!match) throw new Error('未识别到 Mini WMS 库位二维码，请扫描仓库标签')
   return match[1].toLowerCase()
 }
 function entryToken(options) {
@@ -64,8 +68,8 @@ function movement(row, preference, zone) {
 }
 function slotView(slot, preference) {
   return Object.assign({}, slot, {
-    amount: weight(slot.quantity, preference) + ' ' + unitLabel(preference),
-    label: slot.code + ' · ' + (slot.productName || '未绑定规格'),
+    amount: weight(slot.quantity, preference, slot.unit) + ' ' + (slot.unit === '斤' ? unitLabel(preference) : slot.unit || ''),
+    label: slot.code + ' · ' + (slot.productName || '未绑定商品'),
     estimate: Math.round(Number(slot.quantity) * Number(slot.headCount || 0) + 1e-8),
   })
 }

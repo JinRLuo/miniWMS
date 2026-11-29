@@ -6,20 +6,20 @@ const slot = { id: 5, productId: 7, code: 'YJ01-01-01', quantity: 5, active: tru
   warehouseId: 2, unit: '斤', variety: '白花', headCount: 33, productName: '白花 · 33头' }
 beforeEach(() => {
   fresh(); mockWx()
-  app = { user: { id: 3, role: 'OPERATOR' }, warehouse: { id: 2 }, preferences: { weightUnit: 'JIN' },
+  app = { user: { id: 3, role: 'OPERATOR' }, warehouse: { id: 2, type: 'FISH_MAW' }, preferences: { weightUnit: 'JIN' },
     ready: async () => {}, operation: null }
   global.getApp = () => app
 })
 const event = (field, value) => ({ currentTarget: { dataset: { field } }, detail: { value } })
-async function setup() {
-  require('../app/utils/api').setWarehouse(2)
+async function setup(selectedSlot = slot) {
+  require('../app/utils/api').setWarehouse(app.warehouse.id)
   wx.request = options => {
-    if (options.url.includes('/stock/context')) options.success({ statusCode: 200, data: { locations: [slot] } })
+    if (options.url.includes('/stock/context')) options.success({ statusCode: 200, data: { locations: [selectedSlot] } })
     else if (options.url.includes('/auth/csrf')) options.success({ statusCode: 200, data: { token: 'csrf' } })
     else throw new Error('Unexpected request: ' + options.url)
   }
   const page = loadPage('pages/operations/index.js')
-  await page.load(); page.select(slot)
+  await page.load(); page.select(selectedSlot)
   page.input(event('quantity', '1.125'))
   return page
 }
@@ -82,10 +82,24 @@ test('storage failure prevents sending a new stock operation', async () => {
   assert.equal(sent, false)
   assert.match(page.data.error, /存储空间不足/)
 })
-test('gram input sends jin quantity and a different warehouse cannot be selected', async () => {
+test('gram input sends jin quantity and a different warehouse cannot be selected directly', async () => {
   const page = await setup()
   page._preference = 'GRAM'
   page.input(event('quantity', '0.5'))
   assert.equal(page.validate(), 0.001)
-  assert.throws(() => page.select(Object.assign({}, slot, { warehouseId: 1 })), /暂未开放/)
+  assert.throws(() => page.select(Object.assign({}, slot, { warehouseId: 1 })), /切换仓库/)
+})
+
+test('snack operations preserve product units and reject fractional quantities with a gram preference', async () => {
+  app.warehouse = { id: 1, type: 'GENERAL' }
+  app.preferences.weightUnit = 'GRAM'
+  const snack = { ...slot, warehouseId: 1, headCount: null, unit: '盒', productName: '零食礼盒' }
+  const page = await setup(snack)
+  page.input(event('quantity', '2'))
+  assert.equal(page.data.unit, '盒')
+  assert.equal(page.data.selected.amount, '5 盒')
+  assert.equal(page.validate(), 2)
+  assert.equal(page.data.preview, '7 盒')
+  page.input(event('quantity', '0.5'))
+  assert.throws(() => page.validate(), /整数/)
 })

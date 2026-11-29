@@ -1,0 +1,105 @@
+const { test, beforeEach } = require('node:test')
+const assert = require('node:assert/strict')
+const { fresh, mockWx, instance, loadPage } = require('./helpers')
+const warehouses = [{ id: 1, name: '零食仓库', type: 'GENERAL' }, { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' },
+  { id: 9, name: '未来半成品仓库', type: 'GENERAL' }]
+let app, routes, requests
+beforeEach(async () => {
+  fresh(); routes = []; requests = []
+  mockWx(options => {
+    const url = new URL(options.url); requests.push(url)
+    let data
+    if (url.pathname.endsWith('/warehouses')) data = warehouses
+    else if (url.pathname.endsWith('/auth/preferences')) data = { weightUnit: 'GRAM' }
+    else assert.fail('Unexpected request: ' + url.pathname)
+    options.success({ statusCode: 200, data })
+  })
+  wx.reLaunch = options => routes.push(options.url)
+  let definition; global.App = value => { definition = value }
+  require('../app/app')
+  app = instance(definition)
+  app.user = { id: 5, role: 'ADMIN', approved: true }
+  app.ready = async () => app.user
+  global.getApp = () => app
+  await app.loadSettings()
+})
+
+test('warehouse choices come from the server and remember any warehouse ID for the current account', async () => {
+  assert.equal(app.warehouse.id, 2)
+  assert.equal(app.warehouses.length, 3)
+  app.operation = { slotId: 10 }; app.historySlot = 11
+  app.switchWarehouse(1)
+  assert.equal(routes.at(-1), '/pages/home/index')
+  assert.equal(app.operation, null); assert.equal(app.historySlot, null)
+  await app.loadSettings()
+  assert.equal(app.warehouse.name, '零食仓库')
+  app.switchWarehouse(9)
+  app.warehouse = null
+  await app.loadSettings()
+  assert.equal(app.warehouse.id, 9)
+  app.user = { ...app.user, id: 6 }; app.warehouse = null
+  await app.loadSettings()
+  assert.equal(app.warehouse.id, 2)
+  assert.throws(() => app.selectWarehouse(404), /不可用/)
+})
+
+test('a pending stock request keeps its warehouse and prevents switching until confirmed', async () => {
+  const pending = require('../app/utils/pending')
+  pending.save(5, { warehouseId: 1 })
+  assert.throws(() => app.switchWarehouse(9), /零食仓库.*确认/)
+  await app.loadSettings()
+  assert.equal(app.warehouse.id, 1)
+  pending.clear(5)
+  app._stockBusy = true
+  assert.throws(() => app.switchWarehouse(2), /正在提交/)
+  app._stockBusy = false
+  app.switchWarehouse(2)
+  assert.equal(app.warehouse.id, 2)
+})
+
+test('scanning an existing snack label selects its warehouse and keeps integer product units', async () => {
+  const snack = { id: 3, warehouseId: 1, productId: 4, code: 'S01-1', unit: '盒', headCount: null,
+    quantity: 12, active: true, productActive: true, productName: '饼干', sku: 'SNACK' }
+  wx.request = options => {
+    const url = new URL(options.url); requests.push(url)
+    if (url.pathname.includes('/slots/resolve/')) options.success({ statusCode: 200, data: snack })
+    else if (url.pathname.endsWith('/stock/context')) options.success({ statusCode: 200, data: { locations: [snack] } })
+    else assert.fail('Unexpected request: ' + url.pathname)
+  }
+  const page = loadPage('pages/operations/index')
+  await require('../app/utils/page').guard(page, 'operations')
+  await page.resolve('11111111-1111-4111-8111-111111111111')
+  assert.equal(app.warehouse.id, 1)
+  assert.equal(page.data.fish, false)
+  assert.equal(page.data.unit, '盒')
+  assert.equal(page.data.selected.amount, '12 盒')
+  assert.equal(requests.at(-1).searchParams.get('warehouseId'), '1')
+  page.input({ currentTarget: { dataset: { field: 'quantity' } }, detail: { value: '3' } })
+  assert.equal(page.validate(), 3)
+  assert.equal(page.data.preview, '15 盒')
+})
+
+test('snack history uses product selection and clears another warehouse filters', async () => {
+  app.selectWarehouse(1)
+  wx.request = options => {
+    const url = new URL(options.url); requests.push(url)
+    let data
+    if (url.pathname.endsWith('/stock/context')) data = { historyProducts: [{ id: 4, sku: 'S1', name: '饼干', active: true }],
+      historySlots: [], historyOperators: [], zone: 'Asia/Shanghai', today: '2026-11-29' }
+    else if (url.pathname.endsWith('/stock/movements')) data = { rows: [], more: false }
+    else assert.fail('Unexpected request: ' + url.pathname)
+    options.success({ statusCode: 200, data })
+  }
+  const page = loadPage('pages/history/index')
+  page._warehouseId = 2
+  page.data.form = { ...page.data.form, variety: '白花', headCount: 33, slotId: 999 }
+  await page.initialize()
+  assert.equal(page.data.fish, false)
+  assert.equal(page.data.form.variety, '')
+  assert.equal(page.data.form.slotId, '')
+  page.product({ detail: { value: '1' } })
+  await page.apply()
+  assert.equal(requests.at(-1).searchParams.get('productId'), '4')
+  assert.equal(requests.at(-1).searchParams.get('warehouseId'), '1')
+  assert.ok(!requests.at(-1).searchParams.has('headCount'))
+})

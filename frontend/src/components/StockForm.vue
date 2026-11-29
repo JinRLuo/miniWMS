@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, PackageCheck } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
 import { includes, number, requestId, decimal, estimate, type Product, type Slot, type StockResult, type Warehouse } from '../model'
@@ -11,7 +11,7 @@ const ScanCamera = defineAsyncComponent(() => import('./ScanCamera.vue'))
 const props = defineProps<{
   slots: Slot[]; products: Product[]; mobile: boolean; initialMode: 'IN' | 'OUT' | 'TRANSFER'; token: string | null; warehouse: Warehouse; initialSlotId?: number | null
 }>()
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: []; locked: [value: boolean] }>()
 const mode = ref(props.initialMode === 'TRANSFER' && !showTransfers ? 'IN' : props.initialMode)
 const operationChoices = [
   { key: 'IN', label: '入库', icon: ArrowDownLeft },
@@ -37,6 +37,8 @@ const busy = ref(false)
 const error = ref('')
 const result = ref<StockResult>()
 const pending = ref<{ path: string; body: Record<string, unknown> }>()
+watch(() => busy.value || !!pending.value, value => emit('locked', value), { flush: 'sync' })
+onBeforeUnmount(() => emit('locked', false))
 
 const slots = computed(() => resolved.value ? [
   ...props.slots.filter(slot => slot.id !== resolved.value?.id), resolved.value,

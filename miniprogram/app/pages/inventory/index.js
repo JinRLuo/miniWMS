@@ -13,10 +13,10 @@ Page({
     try {
       const [products, slots, shelves] = await Promise.all([api('/products'), api('/slots'), api('/shelves')])
       if (version !== this._version) return
-      const preference = app.preferences.weightUnit
+      const preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
       this._products = products.map(product => Object.assign({}, product, {
-        amount: weight(product.quantity, preference) + ' ' + unitLabel(preference),
-        warning: product.warningLevel === null ? '未设置' : weight(product.warningLevel, preference) + ' ' + unitLabel(preference),
+        amount: weight(product.quantity, preference, product.unit) + ' ' + (product.unit === '斤' ? unitLabel(preference) : product.unit),
+        warning: product.warningLevel === null ? '未设置' : weight(product.warningLevel, preference, product.unit) + ' ' + (product.unit === '斤' ? unitLabel(preference) : product.unit),
         low: product.active && product.warningLevel !== null && product.quantity < product.warningLevel,
         estimate: Math.round(product.quantity * (product.headCount || 0) + 1e-8),
       }))

@@ -12,12 +12,12 @@ class Warehouses {
     }
     private final WarehouseDb db;
     Warehouses(WarehouseDb db) { this.db = db; }
-    @Cacheable(cacheNames = "warehouses", key = "'list'")
+    @Cacheable(cacheNames = "warehouses", key = "'list:v2'")
     public List<Warehouse> list() {
         return db.jdbc.query("SELECT * FROM warehouses ORDER BY id", (r, n) ->
                 new Warehouse(r.getLong("id"), r.getString("name"), r.getString("type")));
     }
-    @Cacheable(cacheNames = "warehouses", key = "#id")
+    @Cacheable(cacheNames = "warehouses", key = "'v2:' + #id")
     public Warehouse get(long id) {
         return db.one("SELECT * FROM warehouses WHERE id=?", (r, n) ->
                 new Warehouse(r.getLong("id"), r.getString("name"), r.getString("type")), "仓库不存在", id);

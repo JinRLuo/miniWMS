@@ -28,7 +28,7 @@
       { "pagePath": "pages/history/index", "text": "记录" }
     ]
   },
-  "usingComponents": { "movement-list": "/components/movement-list/index" },
+  "usingComponents": { "movement-list": "/components/movement-list/index", "warehouse-picker": "/components/warehouse-picker/index" },
   "style": "v2",
   "sitemapLocation": "sitemap.json"
 }

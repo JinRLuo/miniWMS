@@ -1,6 +1,6 @@
 {
   "appid": "wx501ebbfbda5f494e",
-  "projectname": "Mini WMS 鱼胶仓库",
+  "projectname": "Mini WMS 多仓库存",
   "compileType": "miniprogram",
   "miniprogramRoot": "app/",
   "libVersion": "3.7.12",

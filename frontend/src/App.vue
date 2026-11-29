@@ -13,7 +13,6 @@ import Settings from './components/Settings.vue'
 import { weightUnitKey, type Preferences } from './weight'
 import { showTransfers } from './features'
 
-const showGeneralWarehouse = import.meta.env.VITE_SHOW_GENERAL_WAREHOUSE === 'true'
 const warehouses = ref<WarehouseInfo[]>([])
 const warehouseId = ref(2)
 const warehouse = computed(() => warehouses.value.find(w => w.id === warehouseId.value) ?? { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' as const })
@@ -57,6 +56,7 @@ const busy = ref(false)
 const error = ref('')
 const loginNotice = ref('')
 const dataError = ref('')
+const stockLocked = ref(false)
 let loadVersion = 0
 
 const title = computed(() => fish.value && page.value === 'products' ? '鱼胶规格' : navItems.find(item => item.id === page.value)?.name ?? '工作台')
@@ -68,7 +68,8 @@ const mobileNavigation = computed(() => mobileItems.filter(item => isAdmin.value
 function readLocation() {
   const currentUrl = new URL(location.href)
   const selected = Number(currentUrl.searchParams.get('warehouse') || localStorage.getItem('wms:warehouse') || 2)
-  warehouseId.value = showGeneralWarehouse && selected === 1 ? 1 : 2
+  warehouseId.value = Number.isSafeInteger(selected) && selected > 0 && (!warehouses.value.length || warehouses.value.some(w => w.id === selected))
+    ? selected : (warehouses.value.find(w => w.type === 'FISH_MAW') ?? warehouses.value[0])?.id ?? 2
   setWarehouse(warehouseId.value)
   localStorage.setItem('wms:warehouse', String(warehouseId.value))
   if (currentUrl.searchParams.has('warehouse') && currentUrl.searchParams.get('warehouse') !== String(warehouseId.value)) {
@@ -100,6 +101,8 @@ function navigate(next: string) {
   window.scrollTo(0, 0)
 }
 async function switchWarehouse(id: number) {
+  if (id === warehouseId.value || !warehouses.value.some(w => w.id === id)) return
+  if (stockLocked.value) { dataError.value = '请先确认当前出入库结果，再切换仓库。'; return }
   warehouseId.value = id
   localStorage.setItem('wms:warehouse', String(id))
   setWarehouse(id)
@@ -115,7 +118,14 @@ async function switchWarehouse(id: number) {
 }
 async function prepareWarehouse() {
   const [available, settings] = await Promise.all([api<WarehouseInfo[]>('/warehouses'), api<Preferences>('/auth/preferences')])
-  warehouses.value = available.filter(w => showGeneralWarehouse || w.type === 'FISH_MAW')
+  warehouses.value = available
+  if (!available.length) throw new Error('当前没有可用仓库，请联系管理员')
+  if (!available.some(w => w.id === warehouseId.value)) {
+    warehouseId.value = (available.find(w => w.type === 'FISH_MAW') ?? available[0]).id
+    setWarehouse(warehouseId.value)
+    localStorage.setItem('wms:warehouse', String(warehouseId.value))
+    history.replaceState({}, '', url(page.value))
+  }
   preferences.value = settings
   let qrError = ''
   if (token.value) {
@@ -127,7 +137,7 @@ async function prepareWarehouse() {
     } else {
       token.value = null
       history.replaceState({}, '', url('operations'))
-      qrError = '该二维码对应的仓库暂未开放，请扫描鱼胶格子二维码。'
+      qrError = '该二维码对应的仓库不可用，请选择可用仓库。'
     }
   }
   await refresh()
@@ -258,12 +268,12 @@ onBeforeUnmount(() => {
   <main v-else-if="!user" class="login-page">
     <section class="login-brand">
       <div class="brand"><span class="brand-icon"><Package :size="25" /></span><strong>Mini WMS</strong></div>
-      <div><h1>{{ showGeneralWarehouse ? '电商仓储' : '鱼胶库存' }}<br>工作台</h1><p>{{ showGeneralWarehouse ? '商品、货架和出入库记录' : '品种、头数、格子和出入库记录' }}</p></div>
+      <div><h1>多仓库存<br>工作台</h1><p>零食、鱼胶，各仓库存清晰有数</p></div>
       <div class="hero-graphic" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </section>
     <section class="login-form">
       <form class="form-stack" @submit.prevent="login">
-        <h2>{{ showGeneralWarehouse ? '登录仓库' : '登录鱼胶仓库' }}</h2>
+        <h2>登录仓库</h2>
         <label class="field">账号<input v-model="username" autocomplete="username" required placeholder="输入账号"></label>
         <label class="field">密码<input v-model="password" autocomplete="current-password" type="password" required placeholder="输入密码"></label>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -275,9 +285,9 @@ onBeforeUnmount(() => {
   <div v-else :class="['app-shell', { 'mobile-shell': mobile }]">
     <aside v-if="!mobile" class="sidebar">
       <a class="brand" href="/admin" @click.prevent="navigate('dashboard')"><span class="brand-icon"><Package :size="23" /></span>
-        <span><strong>Mini WMS</strong><small>{{ showGeneralWarehouse ? '仓储管理系统' : '鱼胶库存管理' }}</small></span></a>
+        <span><strong>Mini WMS</strong><small>多仓库存管理</small></span></a>
       <div v-if="warehouses.length > 1" class="warehouse-switch" aria-label="切换仓库">
-        <button v-for="w in warehouses" :key="w.id" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">
+        <button v-for="w in warehouses" :key="w.id" :disabled="stockLocked" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">
           <Warehouse :size="18" /><span>{{ w.name }}<small>{{ w.type === 'FISH_MAW' ? '按格子 · ' + (preferences.weightUnit === 'GRAM' ? '克' : '斤') : '按货架层' }}</small></span>
         </button>
       </div>
@@ -288,7 +298,7 @@ onBeforeUnmount(() => {
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <template v-if="mobile"><a class="brand mobile-brand" href="/m" @click.prevent="navigate('dashboard')"><span class="brand-icon"><Package :size="19" /></span>{{ showGeneralWarehouse ? 'Mini WMS' : warehouse.name }}</a></template>
+        <template v-if="mobile"><a class="brand mobile-brand" href="/m" @click.prevent="navigate('dashboard')"><span class="brand-icon"><Package :size="19" /></span>{{ warehouse.name }}</a></template>
         <div v-else class="breadcrumb"><span>{{ warehouse.name }}</span><ChevronRight :size="15" /><strong>{{ title }}</strong></div>
         <div class="profile"><span class="avatar">{{ user.displayName.slice(0, 1) }}</span>
           <span class="profile-name"><strong>{{ user.displayName }}</strong><small>{{ user.role === 'ADMIN' ? '管理员' : '仓库操作员' }}</small></span>
@@ -298,14 +308,14 @@ onBeforeUnmount(() => {
       </header>
       <main class="page" :key="warehouseId">
         <div v-if="mobile && warehouses.length > 1" class="mobile-warehouse-switch">
-          <button v-for="w in warehouses" :key="w.id" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">{{ w.name }}</button>
+          <button v-for="w in warehouses" :key="w.id" :disabled="stockLocked" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">{{ w.name }}</button>
         </div>
         <h1>{{ title }}</h1>
         <p v-if="dataError" class="error" role="alert">{{ dataError }} <button class="text-button" @click="retryData">重试</button></p>
         <p v-if="!workspaceReady && !dataError" class="empty" role="status">正在读取仓库数据…</p>
         <template v-if="workspaceReady">
           <Dashboard v-if="page === 'dashboard'" :summary="summary" :restricted="!isAdmin" :today="workspaceInfo.today" :zone="workspaceInfo.zone" :mobile="mobile" :warehouse="warehouse" @navigate="navigate" @action="action" />
-          <StockForm v-else-if="page === 'operations'" :key="operationKey" :slots="slots" :products="products" :warehouse="warehouse" :mobile="mobile" :initial-slot-id="initialSlotId" :initial-mode="preset" :token="token" @changed="refresh" />
+          <StockForm v-else-if="page === 'operations'" :key="operationKey" :slots="slots" :products="products" :warehouse="warehouse" :mobile="mobile" :initial-slot-id="initialSlotId" :initial-mode="preset" :token="token" @changed="refresh" @locked="stockLocked = $event" />
           <CatalogView v-else-if="isAdmin && ['products', 'shelves', 'inventory'].includes(page)" :page="page" :products="products" :shelves="shelves"
             :slots="slots" :warehouse="warehouse" :user="user" :mobile="mobile" @changed="refresh" @history="openHistory" @stock="openStock" />
           <History v-else-if="page === 'history'" :warehouse="warehouse" :zone="workspaceInfo.zone" :today="workspaceInfo.today" :mobile="mobile" :own-only="!isAdmin" :initial-slot="historySlot" :products="historyProducts" :slots="historySlots" :operators="historyOperators" />

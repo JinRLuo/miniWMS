@@ -1,10 +1,14 @@
 const { api, restoreSession, clearSession, setWarehouse, onExpired, onPending } = require('./utils/api')
 const { entryToken } = require('./utils/model')
+const { baseUrl } = require('./config')
+const pendingStore = require('./utils/pending')
+const warehouseKey = userId => 'wms:warehouse:' + baseUrl + ':' + userId
 
 App({
   user: null,
   preferences: { weightUnit: 'JIN' },
   warehouse: null,
+  warehouses: [],
   operation: null,
   historySlot: null,
   entryError: '',
@@ -51,11 +55,35 @@ App({
   },
   async loadSettings() {
     const [warehouses, preferences] = await Promise.all([api('/warehouses'), api('/auth/preferences')])
-    const warehouse = warehouses.find(item => item.type === 'FISH_MAW')
-    if (!warehouse) throw new Error('当前没有可用的鱼胶仓库，请联系管理员')
+    const pending = pendingStore.read(this.user.id)
+    const selected = pending ? pending.warehouseId : this.warehouse && this.warehouse.id || wx.getStorageSync(warehouseKey(this.user.id))
+    const warehouse = warehouses.find(item => item.id === selected) || warehouses.find(item => item.type === 'FISH_MAW') || warehouses[0]
+    if (!warehouse) throw new Error('当前没有可用仓库，请联系管理员')
+    this.warehouses = warehouses
     this.warehouse = warehouse
     this.preferences = preferences
     setWarehouse(warehouse.id)
+  },
+  selectWarehouse(id) {
+    const warehouse = this.warehouses.find(item => item.id === Number(id))
+    if (!warehouse) throw new Error('该仓库不可用，请刷新后重试')
+    if (this._stockBusy) throw new Error('正在提交出入库，请完成后再切换仓库')
+    const pending = pendingStore.read(this.user.id)
+    if (pending && pending.warehouseId !== warehouse.id) {
+      const original = this.warehouses.find(item => item.id === pending.warehouseId)
+      throw new Error('请先在' + (original ? original.name : '原仓库') + '确认待处理的出入库，再切换仓库')
+    }
+    wx.setStorageSync(warehouseKey(this.user.id), warehouse.id)
+    this.warehouse = warehouse
+    setWarehouse(warehouse.id)
+  },
+  switchWarehouse(id) {
+    if (this.warehouse && this.warehouse.id === Number(id)) return
+    this.selectWarehouse(id)
+    this.operation = null
+    this.historySlot = null
+    // Recreate cached tab pages so forms and in-flight responses cannot cross warehouses.
+    wx.reLaunch({ url: '/pages/home/index' })
   },
   async authenticate() {
     clearSession()

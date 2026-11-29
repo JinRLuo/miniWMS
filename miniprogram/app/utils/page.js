@@ -1,3 +1,9 @@
+function warehouseData(app) {
+  const warehouse = app.warehouse || {}
+  const fish = warehouse.type === 'FISH_MAW'
+  return { currentWarehouse: warehouse, warehouses: app.warehouses || [], fish,
+    slotLabel: fish ? '格子' : '货架层', productLabel: fish ? '规格' : '商品' }
+}
 async function guard(page, selected, admin = false) {
   try {
     const app = getApp()
@@ -14,10 +20,11 @@ async function guard(page, selected, admin = false) {
       return null
     }
     if (bar) bar.update(selected, app.user.role)
+    page.setData(warehouseData(app))
     return app
   } catch (error) {
     page.setData({ error: error.message, loading: false })
     return null
   }
 }
-module.exports = { guard }
+module.exports = { guard, warehouseData }

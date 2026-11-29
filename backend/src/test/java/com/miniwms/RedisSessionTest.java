@@ -59,7 +59,7 @@ class RedisSessionTest {
             assertThat(redis.getExpire(namespace + ":session:sessions:" + sessionId)).isBetween(1295990L, 1296000L);
 
             assertThat(get(client, "/warehouses").statusCode()).isEqualTo(200);
-            assertThat(redis.getExpire(namespace + ":cache:warehouses::list")).isBetween(290L, 300L);
+            assertThat(redis.getExpire(namespace + ":cache:warehouses::list:v2")).isBetween(290L, 300L);
             var db = first.getBean(WarehouseDb.class);
             var slot = db.slots(2).stream().filter(value -> value.productId() != null).findFirst().orElseThrow();
             slotId = slot.id();
@@ -77,7 +77,7 @@ class RedisSessionTest {
                 assertThat(get(client, "/auth/me").statusCode()).isEqualTo(200);
                 assertThat(sessionId(cookies)).isEqualTo(sessionId);
                 assertThat(second.getBean(RedisSessionRepository.class).findById(sessionId)).isNotNull();
-                assertThat(redis.hasKey(namespace + ":cache:warehouses::list")).isTrue();
+                assertThat(redis.hasKey(namespace + ":cache:warehouses::list:v2")).isTrue();
                 byte[] png = get(client, "/slots/" + slotId + "/qrcode").body();
                 assertThat(decode(png)).isEqualTo(secondOrigin + "/m/slot/" + token);
                 assertThat(redis.hasKey(namespace + ":cache:qr-images::" + secondOrigin + "/m/slot/" + token)).isTrue();

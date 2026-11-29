@@ -21,7 +21,7 @@ for (const file of files) {
   }
   count++
 }
-for (const page of app.pages.concat(['custom-tab-bar/index', 'components/movement-list/index'])) {
+for (const page of app.pages.concat(['custom-tab-bar/index', ...Object.values(app.usingComponents).map(value => value.replace(/^\//, ''))])) {
   for (const extension of ['js', 'json', 'wxml', 'wxss']) assert.ok(fs.existsSync(path.join(root, page + '.' + extension)), 'Missing ' + page + '.' + extension)
   const source = fs.readFileSync(path.join(root, page + '.wxml'), 'utf8')
   const script = fs.readFileSync(path.join(root, page + '.js'), 'utf8')

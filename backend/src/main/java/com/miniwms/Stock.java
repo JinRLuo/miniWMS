@@ -172,7 +172,7 @@ class Stock {
         if (quantity == null || quantity.signum() <= 0 || quantity.stripTrailingZeros().scale() > 3)
             throw ApiError.bad("数量必须大于零，最多支持三位小数");
         if (slot.headCount() == null && quantity.stripTrailingZeros().scale() > 0)
-            throw ApiError.bad("货架仓库的操作数量必须为整数");
+            throw ApiError.bad("按件管理的操作数量必须为整数");
     }
 
     private BigDecimal deduct(BigDecimal before, BigDecimal quantity) {

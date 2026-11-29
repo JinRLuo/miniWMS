@@ -1,10 +1,10 @@
 const { api, query } = require('../../utils/api')
 const { guard } = require('../../utils/page')
 const { movement, weekRange } = require('../../utils/model')
-const empty = today => Object.assign({ from: '', to: '', variety: '', headCount: '', slotId: '', type: '', operatorId: '', document: '' }, today ? weekRange(today) : {})
+const empty = today => Object.assign({ from: '', to: '', variety: '', headCount: '', productId: '', slotId: '', type: '', operatorId: '', document: '' }, today ? weekRange(today) : {})
 Page({
   data: { loading: true, error: '', admin: false, rows: [], form: empty(), varieties: ['全部品种'], heads: ['全部头数'],
-    slots: [{ id: '', code: '全部格子' }], operators: [{ id: '', label: '全部操作人' }],
+    slots: [{ id: '', code: '全部库位' }], products: [{ id: '', label: '全部商品' }], productIndex: 0, operators: [{ id: '', label: '全部操作人' }],
     types: [{ value: '', label: '全部操作' }, { value: 'IN', label: '入库' }, { value: 'OUT', label: '出库' }],
     typeIndex: 0, varietyIndex: 0, headIndex: 0, slotIndex: 0, operatorIndex: 0, page: 1, more: false, expanded: false },
   onShow() { this.initialize() },
@@ -20,13 +20,18 @@ Page({
       this._products = context.historyProducts
       this._zone = context.zone
       const varieties = ['全部品种'].concat([...new Set(this._products.map(product => product.variety).filter(Boolean))].sort())
-      const slots = [{ id: '', code: '全部格子' }].concat(context.historySlots)
+      const slots = [{ id: '', code: '全部' + this.data.slotLabel }].concat(context.historySlots)
+      const products = [{ id: '', label: '全部商品' }].concat(this._products.map(product => ({ id: product.id,
+        label: product.sku + ' · ' + product.name + (product.active ? '' : '（已停用）') })))
       const operators = [{ id: '', label: '全部操作人' }].concat(admin ? (context.historyOperators || []).map(user => ({
         id: user.id, label: user.displayName + '（#' + user.id + (user.active ? '' : '，已停用') + '）',
       })) : [])
       const initial = app.historySlot
       app.historySlot = null
-      const form = Object.assign({}, this.data.form)
+      const form = Object.assign({}, this._warehouseId && this._warehouseId !== app.warehouse.id ? empty() : this.data.form)
+      this._warehouseId = app.warehouse.id
+      if (this.data.fish) form.productId = ''
+      else { form.variety = ''; form.headCount = '' }
       this._today = context.today
       const defaults = weekRange(context.today)
       if ((!form.from && !form.to) || (this._defaultRange && form.from === this._defaultRange.from && form.to === this._defaultRange.to)) {
@@ -38,15 +43,16 @@ Page({
       if (initial) form.slotId = initial
       // Keep a selected inventory cell visible even if it has no visible history yet.
       if (form.slotId && !slots.some(slot => slot.id === form.slotId)) {
-        slots.push({ id: form.slotId, code: admin ? '所选格子（暂无记录）' : '所选格子（暂无本人记录）' })
+        slots.push({ id: form.slotId, code: admin ? '所选库位（暂无记录）' : '所选库位（暂无本人记录）' })
       }
       const heads = ['全部头数'].concat([...new Set(this._products.filter(product => product.variety === form.variety)
         .map(product => product.headCount).filter(value => value !== null))].sort((a, b) => a - b))
-      this.setData({ varieties, slots, operators, form, heads,
+      this.setData({ varieties, slots, operators, products, form, heads,
+        productIndex: Math.max(0, products.findIndex(product => product.id === form.productId)),
         varietyIndex: Math.max(0, varieties.indexOf(form.variety)), headIndex: Math.max(0, heads.indexOf(form.headCount)),
         slotIndex: Math.max(0, slots.findIndex(slot => slot.id === form.slotId)),
         operatorIndex: Math.max(0, operators.findIndex(user => user.id === form.operatorId)) })
-      this._preference = app.preferences.weightUnit
+      this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
       await this.apply()
     } catch (error) { this.setData({ error: error.message, loading: false }) }
   },
@@ -60,6 +66,7 @@ Page({
     this.setData({ 'form.variety': variety, 'form.headCount': '', varietyIndex: index, heads, headIndex: 0 })
   },
   head(event) { const index = Number(event.detail.value); this.setData({ 'form.headCount': index ? this.data.heads[index] : '', headIndex: index }) },
+  product(event) { const index = Number(event.detail.value); this.setData({ 'form.productId': this.data.products[index].id, productIndex: index }) },
   slot(event) { const index = Number(event.detail.value); this.setData({ 'form.slotId': this.data.slots[index].id, slotIndex: index }) },
   type(event) { const index = Number(event.detail.value); this.setData({ 'form.type': this.data.types[index].value, typeIndex: index }) },
   operator(event) {
@@ -68,7 +75,7 @@ Page({
     if (selected) this.setData({ 'form.operatorId': selected.id, operatorIndex: index })
   },
   async reset() {
-    this.setData({ form: empty(this._today), varietyIndex: 0, headIndex: 0, slotIndex: 0, typeIndex: 0, operatorIndex: 0, heads: ['全部头数'] })
+    this.setData({ form: empty(this._today), varietyIndex: 0, headIndex: 0, productIndex: 0, slotIndex: 0, typeIndex: 0, operatorIndex: 0, heads: ['全部头数'] })
     await this.apply()
   },
   async apply() {

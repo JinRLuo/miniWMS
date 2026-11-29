@@ -14,26 +14,33 @@ Page({
     const admin = app.user.role === 'ADMIN'
     this.setData({ admin, name: app.user.displayName, warehouse: app.warehouse.name })
     try {
-      const [context, history, trend] = await Promise.all([
+      const [context, history] = await Promise.all([
         api(admin ? '/reports/summary' : '/stock/context'),
         api('/stock/movements?mine=' + !admin),
-        admin ? api('/reports/trend?unit=' + encodeURIComponent('斤')) : Promise.resolve([]),
       ])
       if (this._version !== version) return
-      const preference = app.preferences.weightUnit
-      const total = admin ? context.units.find(unit => unit.unit === '斤') || {} : {}
+      const preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
+      const units = admin ? context.units : []
+      const trendUnit = this.data.fish ? '斤' : (units[0] || {}).unit
+      const trend = admin && trendUnit ? await api('/reports/trend?unit=' + encodeURIComponent(trendUnit)) : []
+      if (this._version !== version) return
+      const total = units.find(unit => unit.unit === trendUnit) || {}
+      const metric = field => this.data.fish ? weight(total[field] || 0, preference) :
+        units.map(row => weight(row[field], preference, row.unit) + ' ' + row.unit).join(' / ') || '0'
+      const metricUnit = this.data.fish ? unitLabel(preference) : ''
       const max = Math.max(1, ...trend.map(row => Math.max(row.inbound, row.outbound)))
       this.setData({ today: context.today, lowStock: context.lowStock || 0,
         metrics: admin ? [
-          { label: '当前总库存', value: weight(total.quantity || 0, preference), unit: unitLabel(preference) },
-          { label: '启用规格', value: context.products, unit: '种' },
-          { label: '今日入库', value: weight(total.inbound || 0, preference), unit: unitLabel(preference) },
-          { label: '今日出库', value: weight(total.outbound || 0, preference), unit: unitLabel(preference) },
+          { label: '当前总库存', value: metric('quantity'), unit: metricUnit },
+          { label: '启用' + this.data.productLabel, value: context.products, unit: '种' },
+          { label: '今日入库', value: metric('inbound'), unit: metricUnit },
+          { label: '今日出库', value: metric('outbound'), unit: metricUnit },
         ] : [],
         recent: history.rows.slice(0, 5).map(row => movement(row, preference, context.zone)),
         trend: trend.map(row => ({ date: row.date.slice(5), inHeight: Math.max(2, row.inbound / max * 100),
           outHeight: Math.max(2, row.outbound / max * 100),
-          label: row.date + '，入库 ' + weight(row.inbound, preference) + unitLabel(preference) + '，出库 ' + weight(row.outbound, preference) + unitLabel(preference) })),
+          label: row.date + '，入库 ' + weight(row.inbound, preference, trendUnit) + (this.data.fish ? unitLabel(preference) : trendUnit) + '，出库 ' + weight(row.outbound, preference, trendUnit) + (this.data.fish ? unitLabel(preference) : trendUnit) })),
+        trendUnit: this.data.fish ? unitLabel(preference) : trendUnit || '',
         error: app.entryError || '',
       })
       app.entryError = ''

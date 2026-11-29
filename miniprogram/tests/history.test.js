@@ -23,7 +23,7 @@ function workspace(role, today = () => '2026-11-28') {
   })
   require('../app/utils/api').setWarehouse(2)
   global.getApp = () => ({ user: { role, approved: true }, ready: async () => {}, preferences: { weightUnit: 'JIN' },
-    warehouse: { id: 2, name: '鱼胶仓库' } })
+    warehouse: { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' } })
   return requests
 }
 
