@@ -12,12 +12,21 @@ App({
   operation: null,
   historySlot: null,
   entryError: '',
+  webLoginTicket: '',
   onLaunch() {
     onExpired(() => this.expire())
     onPending(() => this.openPending())
   },
   onShow(options) {
     if (!this._initializing) this._ready = null
+    if (options && options.path === 'pages/web-login/index') {
+      const query = options.query || {}
+      try {
+        const ticket = decodeURIComponent(query.scene || query.ticket || '')
+        this.webLoginTicket = /^[0-9a-f]{32}$/.test(ticket) ? ticket : ''
+      } catch (_) { this.webLoginTicket = '' }
+      return
+    }
     try {
       const token = entryToken(options)
       if (token) {
@@ -97,6 +106,7 @@ App({
   },
   destination() {
     return this.user && this.user.approved === false ? '/pages/pending/index' :
+      this.webLoginTicket ? '/pages/web-login/index' :
       this.operation ? '/pages/operations/index' : '/pages/home/index'
   },
   async refreshAccess() {

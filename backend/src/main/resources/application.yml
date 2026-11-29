@@ -33,3 +33,4 @@ wms:
     app-id: ${WMS_WECHAT_APP_ID:}
     app-secret: ${WMS_WECHAT_APP_SECRET:}
     require-approval: ${WMS_WECHAT_REQUIRE_APPROVAL:true}
+    web-login-env: ${WMS_WECHAT_WEB_LOGIN_ENV:release}

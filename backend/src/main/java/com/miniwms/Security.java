@@ -45,6 +45,7 @@ class Security {
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/csrf", "/api/auth/login", "/api/auth/wechat/login", "/error").permitAll()
+                        .requestMatchers("/api/auth/wechat/web/start", "/api/auth/wechat/web/status", "/api/auth/wechat/web/complete").permitAll()
                         .requestMatchers("/api/auth/me").authenticated()
                         .requestMatchers("/api/admin/**", "/api/products", "/api/products/**", "/api/shelves", "/api/shelves/**", "/api/reports/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/slots", "/api/slots/*/qrcode").hasRole("ADMIN")

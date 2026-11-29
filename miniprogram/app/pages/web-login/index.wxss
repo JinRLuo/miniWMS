@@ -1,0 +1,7 @@
+.web-login-page { padding-top: 80rpx; text-align: center; }
+.web-login-page .card { padding: 40rpx 32rpx; }
+.web-login-page .section-title { font-size: 36rpx; }
+.account { margin: 20rpx 0 32rpx; }
+.verification-code { font-size: 64rpx; font-weight: 700; letter-spacing: 12rpx; color: #245b48; margin: 28rpx 0; }
+.notice { margin: 28rpx 0; line-height: 1.8; }
+.web-login-page button { margin-top: 28rpx; }

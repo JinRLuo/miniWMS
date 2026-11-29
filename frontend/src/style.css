@@ -246,6 +246,14 @@ dialog::backdrop { background: #102d2470; backdrop-filter: blur(3px); }
 .login-form { display: grid; place-items: center; padding: 30px; }
 .login-form form { width: min(100%, 365px); gap: 17px; }
 .login-form h2 { font-size: 29px; margin-bottom: 8px; }
+.login-options { width: min(100%, 365px); text-align: center; }
+.login-options form { text-align: left; }
+.wechat-login { display: grid; justify-items: center; gap: 14px; }
+.wechat-code { width: 240px; height: 240px; background: #fff; border: 1px solid var(--line, #dfe6df); border-radius: 16px; display: grid; place-items: center; overflow: hidden; }
+.wechat-code img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.wechat-code-placeholder { color: #7b8580; display: grid; justify-items: center; gap: 14px; padding: 20px; }
+.wechat-verification { color: #627067; font-size: 14px; }
+.wechat-verification strong { color: #245b48; font-size: 24px; letter-spacing: 4px; margin-left: 8px; }
 .login-form input { min-height: 46px; }
 .login-form .primary { min-height: 45px; }
 .mobile-shell { display: block; }

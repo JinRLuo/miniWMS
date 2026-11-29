@@ -3,7 +3,7 @@ export const setWarehouse = (id: number) => { warehouseId = id }
 export const currentWarehouse = () => warehouseId
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  constructor(public status: number, message: string, public code?: string) { super(message) }
 }
 
 export function params(values: Record<string, string | number | boolean | undefined>) {
@@ -43,7 +43,8 @@ export async function api<T>(path: string, body?: unknown, method = body === und
     if (response.status === 401 && path !== '/auth/login' && path !== '/auth/me') {
       window.dispatchEvent(new Event('wms:session-expired'))
     }
-    throw new ApiError(response.status, data.message || '请求失败（' + response.status + '）')
+    if (response.status === 403 && data.code === 'ACCOUNT_PENDING') window.dispatchEvent(new Event('wms:account-pending'))
+    throw new ApiError(response.status, data.message || '请求失败（' + response.status + '）', data.code)
   }
   return response.status === 204 ? undefined as T : await response.json() as T
 }

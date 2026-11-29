@@ -3,8 +3,9 @@ import { ref, watch } from 'vue'
 import { Check, KeyRound, Scale } from 'lucide-vue-next'
 import { api, errorMessage } from '../api'
 import type { Preferences, WeightUnit } from '../weight'
+import type { Account } from '../model'
 
-const props = defineProps<{ preferences: Preferences }>()
+const props = defineProps<{ preferences: Preferences; account: Account }>()
 const emit = defineEmits<{ saved: [preferences: Preferences]; passwordChanged: [] }>()
 const unit = ref<WeightUnit>(props.preferences.weightUnit)
 const busy = ref(false)
@@ -59,7 +60,7 @@ async function changePassword() {
         <button class="primary" :disabled="busy || passwordBusy">{{ busy ? '保存中…' : '保存设置' }}</button></div>
     </form>
   </section>
-  <section class="panel preferences-panel">
+  <section v-if="!account.wechatBound" class="panel preferences-panel">
     <div class="panel-head"><div><h2>修改密码</h2><p>至少 12 个字符。修改成功后，当前及其他设备上的旧登录将失效。</p></div><KeyRound :size="23" /></div>
     <form class="form-stack" @submit.prevent="changePassword">
       <fieldset :disabled="passwordBusy || busy">
@@ -70,5 +71,9 @@ async function changePassword() {
       <p v-if="passwordError" class="error" role="alert">{{ passwordError }}</p>
       <div class="preferences-actions"><button class="primary" :disabled="passwordBusy || busy">{{ passwordBusy ? '正在修改…' : '修改密码并重新登录' }}</button></div>
     </form>
+  </section>
+  <section v-else class="panel preferences-panel">
+    <div class="panel-head"><div><h2>微信账号</h2><p>账号 #{{ account.id }} · {{ account.displayName }}</p></div></div>
+    <p class="muted">网页和小程序共用此微信账号、角色与个人设置。下次使用微信扫码登录即可。</p>
   </section>
 </template>

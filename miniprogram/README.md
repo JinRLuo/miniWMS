@@ -10,9 +10,17 @@
 4. 用户在待授权页查看自己的账号编号，例如 `#12`，告知管理员。管理员使用 PC 账号登录 `/admin/users`，按编号查找、核对身份，点击「授权」，可修改显示名称，选择角色并勾选「允许访问仓库」，保存。
 5. 用户点击「刷新授权状态」即可进入工作台，原扫码入口会保留。取消授权后业务请求返回 `ACCOUNT_PENDING`；停用账号后旧会话失效。
 
-登录不请求手机号、昵称或头像，不调用 `getPhoneNumber`、手机号验证或 access_token 接口，不依赖手机号付费额度。微信身份由服务器校验，客户端传入的 OpenID、手机号或权限字段不会被信任。不同 AppID 或 OpenID 的账号不会自动共享权限；同一微信账号重复登录保留原编号、显示名称和授权状态。已有账号的历史数据保留，无需新的数据库迁移。
+登录不请求手机号、昵称或头像，不调用 `getPhoneNumber` 或手机号验证接口，不依赖手机号付费额度。小程序自身身份登录只调用 `code2Session`；网页登录码由后端通过稳定版 access_token 和小程序码接口生成。微信身份由服务器校验，客户端传入的 OpenID、手机号或权限字段不会被信任。不同 AppID 或 OpenID 的账号不会自动共享权限；同一微信账号重复登录保留原编号、显示名称和授权状态。账号历史数据保留，Flyway V6 仅新增临时网页登录码表。
 
 微信账号不能设置仓库密码，小程序不提供登录按钮、退出登录按钮或密码修改入口。已授权用户进入工作台，未授权用户进入待授权页；网络或账号错误会停止自动尝试，只在失败时提供「重新连接」。重新前台打开时刷新账号权限。并发页面共用一次身份认证，库存写入失败不会自动重发。既有 PC/H5 密码账号继续使用原登录方式。
+
+## 微信扫一扫登录网页
+
+打开网页后直接使用微信「扫一扫」扫描登录页的小程序码，无需先打开小程序再点击扫码。微信会自动进入 `pages/web-login/index`，显示当前微信账号及六位核对码。确认与网页显示一致后，点击「确认登录」，网页以同一账号进入；点击「取消登录」则使当前登录码失效。待授权账号不能确认网页登录，可在确认页刷新授权状态。网页登录和小程序共用角色、权限、重量单位及操作记录范围，不创建第二个账号。
+
+确认页的小程序码 `scene` 是 32 位随机票据，与库位 UUID 分开解析。网页浏览器拥有独立会话凭据，小程序只提交待确认票据，不能获取浏览器会话。登录码五分钟过期且只能使用一次，刷新网页码会作废旧码；服务端完成网页登录前再次验证账号启用、授权状态及当前角色。
+
+正式上线前先发布含确认页的小程序，再部署后端及网页。服务器 `WMS_WECHAT_WEB_LOGIN_ENV` 默认 `release`；联调体验版可设为 `trial`，需要上传体验版并配置体验者。正式版登录码会校验确认页已发布。二维码生成需要微信稳定版 access_token 和不限制小程序码接口，AppSecret、access_token 均只保存在后端，并按微信平台要求配置服务器出口 IP 白名单及主体认证。说明见根目录「网页与小程序共用微信账号」。
 
 ## 服务端与微信平台配置
 
@@ -43,9 +51,9 @@ docker compose -f compose.runtime.yaml up -d --force-recreate --no-deps api
 
 在微信公众平台将 `https://wms.piuiq.com` 配置为 request 合法域名。后端需可访问 `api.weixin.qq.com` 的 HTTPS 接口。微信身份登录不需要开通手机号快速验证能力；其他平台设置及隐私指引按小程序实际处理的信息配置。
 
-协议依据微信官方的 [小程序登录](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html) 和 [登录凭证校验](https://developers.weixin.qq.com/miniprogram/dev/server/API/user-login/api_code2session.html)。后端仅调用 `code2Session`，不向客户端暴露微信会话密钥。
+协议依据微信官方的 [小程序登录](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html) 和 [登录凭证校验](https://developers.weixin.qq.com/miniprogram/dev/server/API/user-login/api_code2session.html)。身份验证只调用 `code2Session`，不向客户端暴露微信会话密钥。网页登录码另使用官方的 [稳定版凭据](https://developers.weixin.qq.com/miniprogram/dev/server/API/mp-access-token/api_getstableaccesstoken.html) 和 [小程序码接口](https://developers.weixin.qq.com/miniprogram/dev/server/API/qrcode-link/qr-code/api_getunlimitedqrcode.html)。
 
-Flyway V4 保存账号授权状态、可选历史手机号、登录来源及微信身份表，既有账号默认保留权限。本次改为微信身份登录无需修改数据库结构。API、PC 管理界面和小程序源码需要同步更新。回滚到不支持授权检查的旧后端前，应先隔离新增微信账号并更换会话命名空间。
+Flyway V4 保存账号授权状态、可选历史手机号、登录来源及微信身份表，既有账号默认保留权限。微信身份登录沿用现有账号结构；网页登录通过 V6 新增临时登录码表。API、PC 管理界面和小程序源码需要同步更新。回滚到不支持授权检查的旧后端前，应先隔离新增微信账号并更换会话命名空间。
 
 若自动连接时出现「请先登录」或「微信登录服务尚未就绪」，先检查 API 是否已发布上述代码。旧版鉴权会将不存在的 `/api/auth/wechat/login` 当作需要登录的普通 API 而返回 401。新版接口提交空 JSON（携带有效 CSRF）应返回参数校验错误 400；提交有效格式但无效的测试登录码，应返回登录凭证已失效，而非缺少手机号凭证。不要使用真实用户的登录码做探测。
 

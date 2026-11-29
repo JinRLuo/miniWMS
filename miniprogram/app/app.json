@@ -6,7 +6,8 @@
     "pages/inventory/index",
     "pages/history/index",
     "pages/settings/index",
-    "pages/pending/index"
+    "pages/pending/index",
+    "pages/web-login/index"
   ],
   "window": {
     "navigationBarTitleText": "Mini WMS",

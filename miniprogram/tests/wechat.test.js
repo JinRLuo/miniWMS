@@ -58,6 +58,16 @@ test('an automatically approved first login opens the workspace with operator pe
   assert.ok(!routes.includes('/pages/pending/index'))
   assert.deepEqual(calls.find(call => call.path === '/api/auth/wechat/login').body, { loginCode: 'wx-login-code' })
 })
+test('a direct WeChat scan opens web login confirmation without being parsed as a stock QR code', async () => {
+  user.approved = true
+  const ticket = 'b'.repeat(32)
+  app.onShow({ path: 'pages/web-login/index', query: { scene: ticket } })
+  await app.ready()
+  assert.equal(app.entryError, '')
+  assert.equal(app.webLoginTicket, ticket)
+  assert.equal(app.destination(), '/pages/web-login/index')
+  assert.ok(!app.operation)
+})
 test('a valid saved WeChat session opens the workspace without another native login', async () => {
   authenticated = true; user.approved = true
   wx.login = () => assert.fail('A valid session should be reused')
