@@ -45,6 +45,19 @@ test('opening the mini program authenticates automatically and leaves a new user
   assert.equal(routes.at(-1), '/pages/pending/index')
   assert.ok(!JSON.stringify([...storage.values()]).includes('wx-login-code'))
 })
+test('an automatically approved first login opens the workspace with operator permissions', async () => {
+  user.approved = true
+  app.onShow({})
+  const page = loadPage('pages/login/index')
+  await page.onShow()
+  assert.equal(page.data.error, '')
+  assert.equal(app.user.role, 'OPERATOR')
+  assert.equal(app.user.approved, true)
+  assert.equal(app.warehouse.id, 2)
+  assert.equal(routes.at(-1), '/pages/home/index')
+  assert.ok(!routes.includes('/pages/pending/index'))
+  assert.deepEqual(calls.find(call => call.path === '/api/auth/wechat/login').body, { loginCode: 'wx-login-code' })
+})
 test('a valid saved WeChat session opens the workspace without another native login', async () => {
   authenticated = true; user.approved = true
   wx.login = () => assert.fail('A valid session should be reused')

@@ -2,6 +2,7 @@ package com.miniwms;
 
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -17,9 +18,12 @@ class WeChatAccounts {
     private final Accounts accounts;
     private final PasswordEncoder encoder;
     private final TransactionTemplate transaction;
+    private final boolean requireApproval;
 
-    WeChatAccounts(WarehouseDb db, Accounts accounts, PasswordEncoder encoder, PlatformTransactionManager manager) {
+    WeChatAccounts(WarehouseDb db, Accounts accounts, PasswordEncoder encoder, PlatformTransactionManager manager,
+                   @Value("${wms.wechat.require-approval:true}") boolean requireApproval) {
         this.db = db; this.accounts = accounts; this.encoder = encoder;
+        this.requireApproval = requireApproval;
         transaction = new TransactionTemplate(manager);
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -43,9 +47,9 @@ class WeChatAccounts {
         if (ids.isEmpty()) {
             id = db.insert("""
                     INSERT INTO users(username,display_name,password_hash,role,active,approved,login_provider)
-                    VALUES(?,?,?,'OPERATOR',TRUE,FALSE,'WECHAT')
+                    VALUES(?,?,?,'OPERATOR',TRUE,?,'WECHAT')
                     """, "wx_" + UUID.randomUUID().toString().replace("-", ""), "微信用户",
-                    encoder.encode(UUID.randomUUID().toString()));
+                    encoder.encode(UUID.randomUUID().toString()), !requireApproval);
             db.jdbc.update("UPDATE users SET display_name=? WHERE id=?", "微信用户" + id, id);
             db.jdbc.update("INSERT INTO wechat_accounts(user_id,app_id,open_id) VALUES(?,?,?)", id,
                     identity.appId().getBytes(StandardCharsets.UTF_8), identity.openId().getBytes(StandardCharsets.UTF_8));
