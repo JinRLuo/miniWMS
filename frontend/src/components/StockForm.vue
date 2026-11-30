@@ -100,7 +100,7 @@ async function scan(value: string, destination: boolean) {
   try {
     const raw = value.trim()
     const token = raw.match(/(?:^|\/m\/slot\/)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:$|[?#])/i)?.[1]
-    if (!token) throw new Error('未识别到 Mini WMS 货架二维码')
+    if (!token) throw new Error('未识别到小满仓库助手货架二维码')
     const slot = await api<Slot>('/slots/resolve/' + token.toLowerCase())
     if (slot.warehouseId !== props.warehouse.id) throw new Error('该二维码不属于当前仓库，请扫描当前仓库的库位二维码')
     resolved.value = slot

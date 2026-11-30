@@ -1,7 +1,7 @@
 <view class="page">
   <warehouse-picker warehouse="{{currentWarehouse}}" warehouses="{{warehouses}}" />
   <view class="home-header">
-    <view class="home-heading"><view class="eyebrow">MINI WMS / {{warehouse || '仓库'}}</view><view class="heading">{{name ? name + '，你好' : '仓库工作台'}}</view></view>
+    <view class="home-heading"><view class="home-brand"><image src="/assets/brand-logo.png" mode="aspectFit" /><view class="eyebrow">小满仓库助手 / {{warehouse || '仓库'}}</view></view><view class="heading">{{name ? name + '，你好' : '仓库工作台'}}</view></view>
     <button class="settings-entry" bindtap="settings" hover-class="settings-pressed" aria-label="个人设置"><image src="/assets/icons/settings-active.png" mode="aspectFit" /></button>
   </view>
   <view class="subtitle">{{today}} · 每一笔库存，清晰有数</view>

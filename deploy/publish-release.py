@@ -308,5 +308,5 @@ if __name__ == "__main__":
         main()
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError,
             tarfile.TarError, zipfile.BadZipFile) as error:
-        print(f"Mini WMS deploy failed: {error}", file=sys.stderr)
+        print(f"小满仓库助手 deploy failed: {error}", file=sys.stderr)
         sys.exit(1)

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Receive opaque Mini WMS backups through a restricted SSH key."""
+"""Receive opaque 小满仓库助手 backups through a restricted SSH key."""
 import datetime
 import hashlib
 import json
@@ -56,7 +56,7 @@ def main():
                 and re.fullmatch(r'\d{8}-\d{6}-\d{6}', path.name)
                 and datetime.datetime.strptime(path.name[:8], '%Y%m%d').date() < cutoff):
             shutil.rmtree(path)
-    print('Mini WMS offsite backup received: ' + str(target), flush=True)
+    print('小满仓库助手 offsite backup received: ' + str(target), flush=True)
 
 
 if __name__ == '__main__':

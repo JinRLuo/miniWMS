@@ -15,9 +15,21 @@ function moduleUrl(source, replacements = {}) {
 const valuesUrl = moduleUrl(readFileSync(new URL('../src/weight-values.ts', import.meta.url), 'utf8'))
 const weightUrl = moduleUrl(readFileSync(new URL('../src/weight.ts', import.meta.url), 'utf8'), { './weight-values': valuesUrl })
 const { weightUnitKey } = await import(weightUrl)
+// Menu positioning belongs to AppSelect; exercise its controlled value/event contract here.
+const selectUrl = moduleUrl(`import { defineComponent, h } from 'vue'
+export default defineComponent({
+  props: ['modelValue', 'options', 'label'], emits: ['update:modelValue'],
+  setup(props, { emit }) {
+    return () => h('div', {}, [
+      h('button', { role: 'combobox', value: props.modelValue, 'aria-label': props.label }),
+      ...props.options.map(option => h('button', { role: 'option', value: option.value,
+        onClick: () => emit('update:modelValue', option.value) }, option.label))
+    ])
+  }
+})`)
 const { descriptor } = parse(readFileSync(new URL('../src/components/WeightInput.vue', import.meta.url), 'utf8'))
 const componentSource = compileScript(descriptor, { id: 'weight-input-test', inlineTemplate: true }).content
-const { default: WeightInput } = await import(moduleUrl(componentSource, { '../weight': weightUrl, '../weight-values': valuesUrl }))
+const { default: WeightInput } = await import(moduleUrl(componentSource, { '../weight': weightUrl, '../weight-values': valuesUrl, './AppSelect.vue': selectUrl }))
 
 // A Vue renderer with an in-memory host tests component bindings and events without a browser dependency.
 function node(type, text = '') {
@@ -44,10 +56,10 @@ function mount(initial = '', options = {}) {
       modelValue: quantity.value, 'onUpdate:modelValue': value => { quantity.value = value } })
   } })
   app.mount(root)
-  const find = (type, el = root) => el.type === type ? el : el.children.map(child => find(type, child)).find(Boolean)
-  return { quantity, preference, app, input: () => find('input'), select: () => find('select'),
+  const find = (match, el = root) => (typeof match === 'string' ? el.type === match : match(el)) ? el : el.children.map(child => find(match, child)).find(Boolean)
+  return { quantity, preference, app, input: () => find('input'), select: () => find(el => el.props.role === 'combobox'),
     async enter(value) { const input = find('input'); input.value = value; input.props.onInput({ target: input }); await nextTick() },
-    async choose(value) { const select = find('select'); select.value = value; select.props.onChange({ target: select }); await nextTick() } }
+    async choose(value) { find(el => el.props.role === 'option' && el.value === value).props.onClick(); await nextTick() } }
 }
 
 test('weight field defaults to grams and switches both directions without changing the bound jin quantity', async () => {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import AppSelect from './AppSelect.vue'
 import { useWeight } from '../weight'
 import { fromInputWeight, inputStep, parseWeightInput, toInputWeight, type InputWeightUnit } from '../weight-values'
 
@@ -7,6 +8,7 @@ const props = defineProps<{ modelValue: number | '' | null; id: string; label: s
 const emit = defineEmits<{ 'update:modelValue': [value: number | ''] }>()
 const { preference } = useWeight()
 const choice = ref<InputWeightUnit>(preference.value)
+const unitOptions = [{ value: 'GRAM', label: '克（g）' }, { value: 'KILOGRAM', label: '千克（kg）' }] as const
 const raw = ref('')
 const input = ref<HTMLInputElement>()
 const step = computed(() => inputStep(choice.value))
@@ -29,13 +31,12 @@ function entered(event: Event) {
   validity()
   emit('update:modelValue', raw.value === '' ? '' : fromInputWeight(Number(raw.value), choice.value))
 }
-function changeUnit(event: Event) {
-  const select = event.target as HTMLSelectElement
+function changeUnit(value: InputWeightUnit) {
   if (raw.value !== '') {
     try { parseWeightInput(raw.value, choice.value, props.allowZero) }
-    catch { select.value = choice.value; input.value?.reportValidity(); return }
+    catch { input.value?.reportValidity(); return }
   }
-  choice.value = select.value as InputWeightUnit
+  choice.value = value
   showValue(); validity()
 }
 </script>
@@ -43,7 +44,7 @@ function changeUnit(event: Event) {
 <template>
   <div class="weight-input-control">
     <input :id="id" ref="input" :value="raw" type="number" inputmode="decimal" :aria-label="label" :min="allowZero ? 0 : step" :max="inputMax" :step="step" :required="required" :placeholder="placeholder" @input="entered">
-    <select v-if="preference === 'GRAM'" :value="choice" :aria-label="label + '单位'" @change="changeUnit"><option value="GRAM">克（g）</option><option value="KILOGRAM">千克（kg）</option></select>
+    <AppSelect v-if="preference === 'GRAM'" class="weight-unit-select" :model-value="choice" :label="label + '单位'" :options="unitOptions" @update:model-value="changeUnit" />
     <span v-else class="weight-input-unit">斤</span>
   </div>
 </template>

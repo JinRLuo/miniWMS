@@ -48,4 +48,4 @@ fi
 find "$directory" -maxdepth 1 -type f -name 'miniwms-*' -mtime +7 -delete
 find "$directory" -maxdepth 1 -type f -name 'config-*' -mtime +7 -delete
 find "$directory" -maxdepth 1 -type f -name 'weekly-*' -mtime +28 -delete
-printf 'Mini WMS backup completed: %s\n' "$target"
+printf '小满仓库助手 backup completed: %s\n' "$target"

@@ -36,6 +36,7 @@ svg { flex-shrink: 0; }
 .sidebar .brand { margin: 0 6px 38px; }
 .brand small { display: block; color: #abc6bb; font-weight: 500; letter-spacing: .025em; }
 .brand-icon { display: inline-grid; place-items: center; width: 43px; height: 43px; border-radius: 12px; background: #c2eedc; color: #164b38; flex: none; }
+.brand-logo { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: contain; }
 .side-nav { display: grid; gap: 5px; }
 .side-nav a { display: flex; align-items: center; gap: 11px; color: #c5d9d0; padding: 11px 12px; border-radius: 9px; font-size: 14px; }
 .side-nav a:hover { background: #1c4336; color: #fff; }
@@ -189,7 +190,7 @@ textarea { resize: vertical; }
 .preferences-body { padding: 20px; }
 .weight-input-control { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .weight-input-control > input { flex: 1; min-width: 0; width: 0; }
-.weight-input-control > select { flex: 0 0 120px; width: 120px; }
+.weight-input-control > .weight-unit-select { flex: 0 0 150px; width: 150px; }
 .weight-input-unit { color: var(--muted); padding: 0 10px; }
 .onboarding-page { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .onboarding-card { width: min(100%, 480px); display: grid; gap: 24px; padding: clamp(24px, 5vw, 40px); background: var(--white, #fff); border: 1px solid var(--stroke); border-radius: 18px; }

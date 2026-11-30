@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
-import { Archive, ArrowDownUp, BarChart3, Boxes, ChevronRight, ClipboardList, LayoutDashboard, LogOut, Package, ScanLine, Settings as SettingsIcon, Warehouse, Users as UserIcon } from 'lucide-vue-next'
+import { Archive, ArrowDownUp, BarChart3, Boxes, ChevronRight, ClipboardList, LayoutDashboard, LogOut, ScanLine, Settings as SettingsIcon, Warehouse, Users as UserIcon } from 'lucide-vue-next'
 import { api, ApiError, errorMessage, setWarehouse } from './api'
 import type { Account, Product, ProductChoice, Shelf, Slot, SlotChoice, OperatorChoice, StockWorkspace, Summary, Warehouse as WarehouseInfo } from './model'
 import Dashboard from './components/Dashboard.vue'
@@ -275,10 +275,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="opening" class="splash"><span class="brand-icon"><Package :size="24" /></span><p role="status">正在打开工作台…</p></div>
+  <div v-if="opening" class="splash"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span><p role="status">正在打开工作台…</p></div>
   <main v-else-if="!user" class="login-page">
     <section class="login-brand">
-      <div class="brand"><span class="brand-icon"><Package :size="25" /></span><strong>Mini WMS</strong></div>
+      <div class="brand"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span><strong>小满仓库助手</strong></div>
       <div><h1>多仓库存<br>工作台</h1><p>零食、鱼胶，各仓库存清晰有数</p></div>
       <div class="hero-graphic" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </section>
@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
   </main>
   <main v-else-if="!user.employeeNameSet" class="onboarding-page">
     <div class="onboarding-card">
-      <div class="brand"><span class="brand-icon"><Package :size="25" /></span><strong>Mini WMS</strong></div>
+      <div class="brand"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span><strong>小满仓库助手</strong></div>
       <h1>设置员工姓名</h1>
       <p class="muted">首次登录请填写员工姓名，用于显示出入库操作人。</p>
       <EmployeeName :account="user" first-time @saved="employeeNameSaved" />
@@ -302,7 +302,7 @@ onBeforeUnmount(() => {
     </div>
   </main>
   <main v-else-if="user.approved === false" class="splash">
-    <span class="brand-icon"><Package :size="24" /></span>
+    <span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>
     <h1>账号等待授权</h1><p>请将账号编号 #{{ user.id }} 告知管理员，授权后刷新即可进入仓库。</p>
     <p v-if="dataError" class="error" role="alert">{{ dataError }}</p>
     <button class="primary" :disabled="busy" @click="refreshApproval">{{ busy ? '刷新中…' : '刷新授权状态' }}</button>
@@ -310,8 +310,8 @@ onBeforeUnmount(() => {
   </main>
   <div v-else :class="['app-shell', { 'mobile-shell': mobile }]">
     <aside v-if="!mobile" class="sidebar">
-      <a class="brand" href="/admin" @click.prevent="navigate('dashboard')"><span class="brand-icon"><Package :size="23" /></span>
-        <span><strong>Mini WMS</strong><small>多仓库存管理</small></span></a>
+      <a class="brand" href="/admin" @click.prevent="navigate('dashboard')"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>
+        <span><strong>小满仓库助手</strong><small>多仓库存管理</small></span></a>
       <div v-if="warehouses.length > 1" class="warehouse-switch" aria-label="切换仓库">
         <button v-for="w in warehouses" :key="w.id" :disabled="stockLocked" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">
           <Warehouse :size="18" /><span>{{ w.name }}<small>{{ w.type === 'FISH_MAW' ? '按格子 · ' + (preferences.weightUnit === 'GRAM' ? '克/千克' : '斤') : '按货架层' }}</small></span>
@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <template v-if="mobile"><a class="brand mobile-brand" href="/m" @click.prevent="navigate('dashboard')"><span class="brand-icon"><Package :size="19" /></span>{{ warehouse.name }}</a></template>
+        <template v-if="mobile"><a class="brand mobile-brand" href="/m" @click.prevent="navigate('dashboard')"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>小满仓库助手</a></template>
         <div v-else class="breadcrumb"><span>{{ warehouse.name }}</span><ChevronRight :size="15" /><strong>{{ title }}</strong></div>
         <div class="profile"><span class="avatar">{{ user.displayName.slice(0, 1) }}</span>
           <span class="profile-name"><strong>{{ user.displayName }}</strong><small>{{ user.role === 'ADMIN' ? '管理员' : '仓库操作员' }}</small></span>

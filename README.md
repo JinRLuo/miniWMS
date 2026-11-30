@@ -1,4 +1,4 @@
-# Mini WMS
+# 小满仓库助手
 
 轻量级电商仓储管理系统。PC 管理后台在 `/admin`，H5 手机工作台在 `/m`，原生微信小程序位于 `miniprogram/`。各端共享账号和业务数据，支持独立的货架仓库和鱼胶仓库。商品、库位、库存、流水和报表按仓库隔离。
 
@@ -87,7 +87,7 @@ WMS_DEMO=true mvn spring-boot:run
 
 ## GitHub Actions 自动发布
 
-推送或合并到 `main` 后，GitHub Actions 会运行后端及部署接收器测试、构建前端，并上传保留一天的发布制品。受限 SSH 只传递小型发布请求，应用机通过 HTTPS 并行下载制品，避免跨云 SSH 大文件传输缓慢；也可在 Actions 的 **Deploy Mini WMS** 页面从 `main` 手动触发。
+推送或合并到 `main` 后，GitHub Actions 会运行后端及部署接收器测试、构建前端，并上传保留一天的发布制品。受限 SSH 只传递小型发布请求，应用机通过 HTTPS 并行下载制品，避免跨云 SSH 大文件传输缓慢；也可在 Actions 的 **Deploy 小满仓库助手** 页面从 `main` 手动触发。
 
 请求携带发布包大小、SHA256、提交号和 GitHub 生成的短时下载地址。应用机只允许 HTTPS 的 GitHub Azure Blob 制品存储地址，不跟随重定向，并限制请求、下载及解压大小；校验发布包和各文件哈希后才切换版本。GitHub Token 只留在 Actions，应用机只收到单份制品的短时下载地址。下载机制使用 [GitHub 官方制品 API](https://docs.github.com/en/rest/actions/artifacts#download-an-artifact)。原压缩包经 SSH 直接输入的方式仍兼容。
 
@@ -95,7 +95,7 @@ WMS_DEMO=true mvn spring-boot:run
 
 发布串行执行。后端代码有变更时会更新 API 容器。发布后校验 PC 页面、扫码页面、静态资源和 API，健康检查失败会恢复上一应用版本。Flyway 在 API 启动时执行数据库迁移，新增迁移需要兼容上一应用版本。
 
-Actions 会通过自部署 Bark 服务 `https://bark.zoomzoom.team` 发送带 GitHub 图标的部署结果通知：部署和健康检查成功时发送「Mini WMS 部署成功」，构建、发布或健康检查失败时发送「Mini WMS 部署失败」。内容包含仓库、分支和提交号，点击可打开本次 Actions 运行页面。请先在 Bark App 中添加该服务器，再将该服务器对应的设备 Key 保存为仓库 Secret `BARK_DEVICE_KEY`（Settings → Secrets and variables → Actions → New repository secret），只填写 Key，不包含服务器地址。因提交过期而跳过部署时不发送通知；未配置 Key 时会显示警告并跳过通知，通知发送失败不影响部署结果。
+Actions 会通过自部署 Bark 服务 `https://bark.zoomzoom.team` 发送带 GitHub 图标的部署结果通知：部署和健康检查成功时发送「小满仓库助手 部署成功」，构建、发布或健康检查失败时发送「小满仓库助手 部署失败」。内容包含仓库、分支和提交号，点击可打开本次 Actions 运行页面。请先在 Bark App 中添加该服务器，再将该服务器对应的设备 Key 保存为仓库 Secret `BARK_DEVICE_KEY`（Settings → Secrets and variables → Actions → New repository secret），只填写 Key，不包含服务器地址。因提交过期而跳过部署时不发送通知；未配置 Key 时会显示警告并跳过通知，通知发送失败不影响部署结果。
 
 ## 数据备份
 

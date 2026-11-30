@@ -1,5 +1,8 @@
 .home-header { display: flex; align-items: center; gap: 24rpx; justify-content: space-between; }
 .home-heading { min-width: 0; flex: 1; }
+.home-brand { display: flex; align-items: center; gap: 12rpx; margin-bottom: 12rpx; }
+.home-brand image { flex: 0 0 52rpx; width: 52rpx; height: 52rpx; border-radius: 15rpx; }
+.home-brand .eyebrow { min-width: 0; margin: 0; letter-spacing: 1rpx; }
 .page button.settings-entry:not([size='mini']) { display: flex; align-items: center; justify-content: center; flex: 0 0 76rpx; width: 76rpx; height: 76rpx; padding: 16rpx; border-radius: 24rpx; background: #fff; border: 1rpx solid #e2eae3; align-self: flex-start; }
 .settings-entry image { width: 42rpx; height: 42rpx; }
 .settings-pressed { opacity: .65; }

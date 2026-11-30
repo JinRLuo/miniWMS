@@ -1,6 +1,7 @@
 <view class="page web-login-page">
   <view class="card">
-    <view class="section-title">{{done ? (cancelled ? '已取消登录' : '已确认网页登录') : '确认登录 Mini WMS 网页'}}</view>
+    <view class="confirm-brand"><image src="/assets/brand-logo.png" mode="aspectFit" /><text>小满仓库助手</text></view>
+    <view class="section-title">{{done ? (cancelled ? '已取消登录' : '已确认网页登录') : '确认网页登录'}}</view>
     <view class="muted account">{{account}}</view>
     <view wx:if="{{loading}}" class="notice">正在验证微信账号和登录码…</view>
     <block wx:elif="{{!done}}">

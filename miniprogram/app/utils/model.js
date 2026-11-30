@@ -42,7 +42,7 @@ function scanToken(raw) {
   const text = decode(String(raw || '').trim())
   const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
   const match = text.match(new RegExp('(?:^|/m/slot/|[?&](?:token|scene)=)(' + uuid + ')(?:$|[?#&])', 'i'))
-  if (!match) throw new Error('未识别到 Mini WMS 库位二维码，请扫描仓库标签')
+  if (!match) throw new Error('未识别到小满仓库助手库位二维码，请扫描仓库标签')
   return match[1].toLowerCase()
 }
 function entryToken(options) {

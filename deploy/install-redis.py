@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install Mini WMS Redis without restarting the running application.
+"""Install 小满仓库助手 Redis without restarting the running application.
 
 Run as root on the production host, next to compose.runtime.yaml.
 """
@@ -20,7 +20,7 @@ ROOT = Path("/opt/miniwms")
 
 def main():
     if os.geteuid() != 0:
-        raise SystemExit("Run this installer as root on the Mini WMS server")
+        raise SystemExit("Run this installer as root on the 小满仓库助手 server")
     template = Path(__file__).with_name("compose.runtime.yaml").read_text()
     with (ROOT / ".deploy.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

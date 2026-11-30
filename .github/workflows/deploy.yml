@@ -1,4 +1,4 @@
-name: Deploy Mini WMS
+name: Deploy 小满仓库助手
 
 on:
   push:
@@ -157,7 +157,7 @@ jobs:
           deployment_result = "部署成功" if os.environ["DEPLOYMENT_STATUS"] == "success" else "部署失败"
           payload = {
               "device_key": device_key,
-              "title": f"Mini WMS {deployment_result}",
+              "title": f"小满仓库助手 {deployment_result}",
               "body": (
                   f"仓库：{repository}\n"
                   f"分支：{os.environ['GITHUB_REF_NAME']}\n"

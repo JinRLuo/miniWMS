@@ -1,5 +1,5 @@
 <view class="page secondary-page pending-page">
-  <view class="status-icon"><image src="/assets/icons/warehouse-active.png" mode="aspectFit" /></view>
+  <view class="status-icon"><image src="/assets/brand-logo.png" mode="aspectFit" /></view>
   <view class="eyebrow">ACCOUNT REGISTERED</view><view class="heading">等待管理员授权</view>
   <view class="subtitle">已完成微信身份认证。</view>
   <view class="card">

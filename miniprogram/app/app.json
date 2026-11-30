@@ -10,7 +10,7 @@
     "pages/web-login/index"
   ],
   "window": {
-    "navigationBarTitleText": "Mini WMS",
+    "navigationBarTitleText": "小满仓库助手",
     "navigationBarBackgroundColor": "#f5f7f4",
     "navigationBarTextStyle": "black",
     "backgroundColor": "#f5f7f4",

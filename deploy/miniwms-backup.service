@@ -1,5 +1,5 @@
 [Unit]
-Description=Back up the Mini WMS database and runtime configuration
+Description=Back up the 小满仓库助手 database and runtime configuration
 Requires=docker.service
 After=docker.service
 

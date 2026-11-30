@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily Mini WMS database backup
+Description=Daily 小满仓库助手 database backup
 
 [Timer]
 OnCalendar=*-*-* 03:30:00 Asia/Shanghai

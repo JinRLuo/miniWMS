@@ -5,5 +5,5 @@
   <view class="card"><view class="section-title mb">员工姓名</view><view class="muted">作为昵称及出入库操作人姓名，与网页同步。</view><input class="name-input" value="{{displayName}}" bindinput="nameInput" maxlength="100" placeholder="请输入员工姓名" disabled="{{nameBusy}}" /><view wx:if="{{nameError}}" class="error">{{nameError}}</view><view wx:if="{{nameSaved}}" class="success">员工姓名已保存</view><button class="primary" bindtap="saveName" disabled="{{nameBusy}}" loading="{{nameBusy}}">保存员工姓名</button></view>
   <view class="card"><view class="section-title mb">鱼胶重量单位</view><view class="two-col"><button class="choice {{unit === 'JIN' ? 'selected' : ''}}" data-unit="JIN" bindtap="unit" disabled="{{busy}}"><view>斤</view><text>默认单位</text></button><button class="choice {{unit === 'GRAM' ? 'selected' : ''}}" data-unit="GRAM" bindtap="unit" disabled="{{busy}}"><view>克/千克</view><text>1 斤 = 500 克</text></button></view><view class="muted unit-note">设置与电脑端同步，仅对当前账号生效；零食仓库保持商品原单位。满 1000g 自动显示 kg，输入可切换克或千克，默认克；最小精度 0.5g，头数始终表示每斤个数。</view><view wx:if="{{saved}}" class="success">已保存，其他设备重新加载后同步</view><button class="primary" bindtap="save" disabled="{{busy}}">保存单位设置</button></view>
   <view class="card"><view class="section-title">账号认证</view><view class="muted">通过微信身份登录，仓库访问权限由管理员分配。</view></view>
-  <view class="version">Mini WMS · 微信小程序 1.0</view>
+  <view class="version">小满仓库助手</view>
 </view>

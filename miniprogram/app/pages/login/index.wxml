@@ -1,5 +1,5 @@
 <view class="login">
-  <view class="brand"><view class="brand-icon"><image src="/assets/icons/warehouse-white.png" mode="aspectFit" /></view><text>Mini WMS</text></view>
+  <view class="brand"><view class="brand-icon"><image src="/assets/brand-logo.png" mode="aspectFit" /></view><text>小满仓库助手</text></view>
   <view class="intro"><view class="eyebrow">WAREHOUSE, SIMPLIFIED</view><view class="title">多仓库存<view>随手掌握。</view></view><view class="subtitle">切换零食、鱼胶仓库，轻松完成每一笔出入库。</view></view>
   <view class="card">
     <view class="section-title mb">{{error ? '暂时无法连接' : '正在连接仓库'}}</view>

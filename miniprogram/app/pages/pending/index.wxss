@@ -1,6 +1,6 @@
 .pending-page { padding-top: 70rpx; text-align: center; }
 .status-icon { display: flex; align-items: center; justify-content: center; width: 132rpx; height: 132rpx; border-radius: 36rpx; background: #e7efe3; margin: 0 auto 36rpx; }
-.status-icon image { width: 76rpx; height: 76rpx; }
+.status-icon image { width: 100%; height: 100%; border-radius: inherit; }
 .pending-page .card { margin-top: 40rpx; padding: 32rpx; }
 .account-number { font-size: 30rpx; font-weight: 600; margin-top: 12rpx; }
 .notice { text-align: left; }
