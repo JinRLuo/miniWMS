@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { quantityInput, weight, scanToken, entryToken, requestId, movement, weekRange } = require('../app/utils/model')
+const { quantityInput, weight, weightText, inputWeight, scanToken, entryToken, requestId, movement, weekRange } = require('../app/utils/model')
 
 test('warehouse week runs Monday through Sunday across month and year boundaries', () => {
   for (const day of ['2026-11-23', '2026-11-28', '2026-11-29']) {
@@ -15,7 +15,7 @@ test('weights convert grams to exact thousandths of a jin', () => {
   assert.equal(quantityInput('0.5', 'GRAM'), 0.001)
   assert.equal(quantityInput('1500.5', 'GRAM'), 3.001)
   assert.equal(quantityInput('1.0100', 'JIN'), 1.01)
-  assert.equal(weight(3.001, 'GRAM'), '1500.5')
+  assert.equal(weight(3.001, 'GRAM'), '1.5005')
   for (const value of ['0', '-1', '1e2', 'Infinity', '', '0.0001', '0.000000000001', '1.0000000001', '2147483648']) assert.throws(() => quantityInput(value, 'JIN'))
   for (const value of ['0.1', '0.6', '1.25', '0.50000001']) assert.throws(() => quantityInput(value, 'GRAM'), /0.5 克/)
 })
@@ -32,7 +32,24 @@ test('existing QR labels and encoded mini program entry resolve only a token', (
 test('request IDs are UUIDs and movement views preserve direction and units', () => {
   assert.match(requestId(), /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
   const row = movement({ type: 'OUT', createdAt: 0, quantity: 0.001, beforeQty: 1, afterQty: 0.999, unit: '斤' }, 'GRAM')
-  assert.equal(row.amount, '−0.5 克')
-  assert.equal(row.balance, '500 → 499.5 克')
+  assert.equal(row.amount, '−0.5 g')
+  assert.equal(row.balance, '500 g → 499.5 g')
   assert.equal(row.label, '出库')
+})
+test('metric displays switch at 1000g without losing half a gram or changing counted units', () => {
+  for (const [base, expected] of [[0, '0 g'], [0.001, '0.5 g'], [1.999, '999.5 g'], [2, '1 kg'], [2.001, '1.0005 kg'], [3.001, '1.5005 kg'], [-2.001, '-1.0005 kg']])
+    assert.equal(weightText(base, 'GRAM'), expected)
+  assert.equal(weightText(1001, 'GRAM', '盒'), '1001 盒')
+  assert.equal(weightText(3.001, 'JIN'), '3.001 斤')
+  assert.equal(movement({ type: 'OUT', quantity: 0.001, beforeQty: 2, afterQty: 1.999, unit: '斤' }, 'GRAM').balance, '1 kg → 999.5 g')
+})
+test('kilogram inputs and unit switches preserve exact base quantities and half-gram precision', () => {
+  assert.equal(quantityInput('1.5005', 'GRAM', true, 'KILOGRAM'), 3.001)
+  assert.equal(quantityInput('0.0005', 'GRAM', true, 'KILOGRAM'), 0.001)
+  for (const raw of ['0.0001', '1.0001', '1.00000001', '0.00050001'])
+    assert.throws(() => quantityInput(raw, 'GRAM', true, 'KILOGRAM'), /0.5 克/)
+  for (const base of [0.001, 1.999, 2, 2.001, 3.001]) {
+    assert.equal(quantityInput(String(inputWeight(base, 'GRAM')), 'GRAM'), base)
+    assert.equal(quantityInput(String(inputWeight(base, 'KILOGRAM')), 'GRAM', true, 'KILOGRAM'), base)
+  }
 })

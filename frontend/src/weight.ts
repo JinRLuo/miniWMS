@@ -1,18 +1,18 @@
 import { computed, inject, ref, type InjectionKey, type Ref } from 'vue'
-import { number } from './model'
+import { weightParts, type WeightUnit } from './weight-values'
 
-export type WeightUnit = 'JIN' | 'GRAM'
+export type { WeightUnit } from './weight-values'
 export interface Preferences { weightUnit: WeightUnit }
 export const weightUnitKey: InjectionKey<Readonly<Ref<WeightUnit>>> = Symbol('weight-unit')
 
 export function useWeight() {
   const preference = inject(weightUnitKey, ref<WeightUnit>('JIN'))
-  const unitLabel = computed(() => preference.value === 'GRAM' ? '克' : '斤')
-  const weightStep = computed(() => preference.value === 'GRAM' ? 0.5 : 0.001)
-  const displayWeight = (value: number, unit: string | null | undefined = '斤') =>
-    preference.value === 'GRAM' && unit === '斤' ? Number((value * 500).toFixed(6)) : value
-  const baseWeight = (value: number) => preference.value === 'GRAM' ? value / 500 : value
-  const displayUnit = (unit: string | null | undefined = '斤') => unit === '斤' ? unitLabel.value : (unit || '')
-  const formatWeight = (value: number, unit: string | null | undefined = '斤') => number(displayWeight(value, unit))
-  return { preference, unitLabel, weightStep, displayWeight, baseWeight, displayUnit, formatWeight }
+  const unitLabel = computed(() => preference.value === 'GRAM' ? '克/千克' : '斤')
+  const parts = (value: number, unit: string | null | undefined = '斤') => weightParts(value, preference.value, unit || '')
+  const displayUnit = (unit: string | null | undefined = '斤', value?: number) => value === undefined
+    ? unit === '斤' ? unitLabel.value : unit || '' : parts(value, unit).unit
+  const formatWeight = (value: number, unit: string | null | undefined = '斤') =>
+    new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 }).format(parts(value, unit).value)
+  const weightText = (value: number, unit: string | null | undefined = '斤') => formatWeight(value, unit) + ' ' + displayUnit(unit, value)
+  return { preference, unitLabel, displayUnit, formatWeight, weightText }
 }

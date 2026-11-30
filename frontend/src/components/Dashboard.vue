@@ -9,7 +9,7 @@ import { useWeight } from '../weight'
 import { showTransfers } from '../features'
 
 const props = defineProps<{ summary?: Summary; restricted: boolean; today: string; zone: string; mobile: boolean; warehouse: Warehouse }>()
-const { formatWeight, displayUnit } = useWeight()
+const { weightText, displayUnit } = useWeight()
 const quickActions = [
   { key: 'IN', label: '商品入库', icon: ArrowDownLeft },
   { key: 'OUT', label: '商品出库', icon: ArrowUpRight },
@@ -20,7 +20,7 @@ const trend = ref<Trend[]>([])
 const recent = ref<Movement[]>([])
 const error = ref('')
 const unit = ref(props.summary?.units[0]?.unit || (props.warehouse.type === 'FISH_MAW' ? '斤' : '件'))
-const unitText = (field: 'quantity' | 'inbound' | 'outbound') => props.summary?.units.map(u => formatWeight(u[field], u.unit) + ' ' + displayUnit(u.unit)).join(' / ') || '0'
+const unitText = (field: 'quantity' | 'inbound' | 'outbound') => props.summary?.units.map(u => weightText(u[field], u.unit)).join(' / ') || '0'
 const metrics = computed(() => [
   { label: '当前总库存', value: unitText('quantity'), icon: Archive, color: 'green' },
   { label: '启用商品', value: String(props.summary?.products ?? 0), icon: Boxes, color: 'blue' },
@@ -96,7 +96,7 @@ watch(unit, async value => {
           <td role="cell"><span :class="['badge', row.type.toLowerCase()]">{{ typeLabel[row.type] }}</span></td>
           <td role="cell" data-label="商品">{{ row.product }}<small>{{ row.sku }}</small></td>
           <td role="cell" data-label="货架层" class="code">{{ row.slot }}</td>
-          <td role="cell" data-label="数量">{{ row.afterQty > row.beforeQty ? '+' : '−' }}{{ formatWeight(row.quantity, row.unit) }} {{ displayUnit(row.unit) }}</td>
+          <td role="cell" data-label="数量">{{ row.afterQty > row.beforeQty ? '+' : '−' }}{{ weightText(row.quantity, row.unit) }}</td>
           <td role="cell" data-label="操作人">{{ row.operator }}</td>
           <td role="cell" data-label="时间">{{ dateTime(row.createdAt, zone) }}</td>
         </tr></tbody>

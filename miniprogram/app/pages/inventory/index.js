@@ -1,6 +1,6 @@
 const { api } = require('../../utils/api')
 const { guard } = require('../../utils/page')
-const { weight, unitLabel, slotView } = require('../../utils/model')
+const { weightText, slotView } = require('../../utils/model')
 Page({
   data: { loading: true, error: '', tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, shown: [], count: 0, hasMore: false },
   onShow() { this.load() },
@@ -15,8 +15,8 @@ Page({
       if (version !== this._version) return
       const preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
       this._products = products.map(product => Object.assign({}, product, {
-        amount: weight(product.quantity, preference, product.unit) + ' ' + (product.unit === '斤' ? unitLabel(preference) : product.unit),
-        warning: product.warningLevel === null ? '未设置' : weight(product.warningLevel, preference, product.unit) + ' ' + (product.unit === '斤' ? unitLabel(preference) : product.unit),
+        amount: weightText(product.quantity, preference, product.unit),
+        warning: product.warningLevel === null ? '未设置' : weightText(product.warningLevel, preference, product.unit),
         low: product.active && product.warningLevel !== null && product.quantity < product.warningLevel,
         estimate: Math.round(product.quantity * (product.headCount || 0) + 1e-8),
       }))

@@ -187,6 +187,10 @@ textarea { resize: vertical; }
 .preferences-panel > .panel-head > svg { color: #6c8a7a; }
 .preferences-panel form { display: grid; gap: 18px; padding: 20px; }
 .preferences-body { padding: 20px; }
+.weight-input-control { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.weight-input-control > input { flex: 1; min-width: 0; width: 0; }
+.weight-input-control > select { flex: 0 0 120px; width: 120px; }
+.weight-input-unit { color: var(--muted); padding: 0 10px; }
 .onboarding-page { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .onboarding-card { width: min(100%, 480px); display: grid; gap: 24px; padding: clamp(24px, 5vw, 40px); background: var(--white, #fff); border: 1px solid var(--stroke); border-radius: 18px; }
 .onboarding-card h1 { font-size: 28px; margin: 0; }

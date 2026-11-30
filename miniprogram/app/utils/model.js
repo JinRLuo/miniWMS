@@ -1,10 +1,19 @@
 const labels = { IN: '入库', OUT: '出库', TRANSFER_IN: '移库转入', TRANSFER_OUT: '移库转出' }
-const unitLabel = preference => preference === 'GRAM' ? '克' : '斤'
 const decimal = value => Math.round(Number(value) * 1000) / 1000
-function weight(value, preference, unit = '斤') {
-  return String(Number((Number(value) * (preference === 'GRAM' && unit === '斤' ? 500 : 1)).toFixed(3)))
+const inputFactor = unit => unit === 'GRAM' ? 500 : unit === 'KILOGRAM' ? 0.5 : 1
+const inputWeight = (base, unit) => Number((Number(base) * inputFactor(unit)).toFixed(6))
+function weightParts(value, preference, unit = '斤') {
+  if (preference !== 'GRAM' || unit !== '斤') return { value: Number(value), unit: unit || '' }
+  const grams = Number((Number(value) * 500).toFixed(6))
+  return Math.abs(grams) >= 1000 ? { value: Number((grams / 1000).toFixed(6)), unit: 'kg' } : { value: grams, unit: 'g' }
 }
-function quantityInput(raw, preference, fish = true) {
+const unitLabel = preference => preference === 'GRAM' ? '克/千克' : '斤'
+const weight = (value, preference, unit = '斤') => String(weightParts(value, preference, unit).value)
+function weightText(value, preference, unit = '斤') {
+  const parts = weightParts(value, preference, unit)
+  return parts.value + ' ' + parts.unit
+}
+function quantityInput(raw, preference, fish = true, inputUnit = preference) {
   const value = String(raw).trim()
   if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('请输入大于 0 的操作' + (fish ? '重量' : '数量'))
   const number = Number(value)
@@ -12,12 +21,14 @@ function quantityInput(raw, preference, fish = true) {
     if (!Number.isSafeInteger(number) || number <= 0 || number > 2147483647) throw new Error('操作数量必须为大于 0 的整数，且不能超过库存上限')
     return number
   }
-  const base = preference === 'GRAM' ? number / 500 : number
+  const choice = preference === 'GRAM' && inputUnit === 'KILOGRAM' ? 'KILOGRAM' : preference
+  const base = number / inputFactor(choice)
   if (!Number.isFinite(base) || base <= 0 || base > 2147483647) throw new Error('操作重量超出允许范围')
   const fraction = (value.split('.')[1] || '').replace(/0+$/, '')
-  if (preference === 'GRAM' ? fraction !== '' && fraction !== '5' : fraction.length > 3) {
-    throw new Error(preference === 'GRAM' ? '重量最小精度为 0.5 克' : '重量最多支持三位小数')
-  }
+  const valid = choice === 'GRAM' ? fraction === '' || fraction === '5'
+    : choice === 'KILOGRAM' ? fraction.length <= 4 && Number(fraction.padEnd(4, '0')) % 5 === 0
+      : fraction.length <= 3
+  if (!valid) throw new Error(choice === 'JIN' ? '重量最多支持三位小数' : '重量最小精度为 0.5 克（0.0005 千克）')
   return decimal(base)
 }
 function requestId() {
@@ -60,17 +71,16 @@ function weekRange(today) {
   return { from: monday.toISOString().slice(0, 10), to: sunday.toISOString().slice(0, 10) }
 }
 function movement(row, preference, zone) {
-  const unit = row.unit === '斤' ? unitLabel(preference) : row.unit
   return Object.assign({}, row, { label: labels[row.type], time: dateTime(row.createdAt, zone),
-    amount: (row.afterQty > row.beforeQty ? '+' : '−') + weight(row.quantity, preference, row.unit) + ' ' + unit,
-    balance: weight(row.beforeQty, preference, row.unit) + ' → ' + weight(row.afterQty, preference, row.unit) + ' ' + unit,
+    amount: (row.afterQty > row.beforeQty ? '+' : '−') + weightText(row.quantity, preference, row.unit),
+    balance: weightText(row.beforeQty, preference, row.unit) + ' → ' + weightText(row.afterQty, preference, row.unit),
     inbound: row.afterQty > row.beforeQty })
 }
 function slotView(slot, preference) {
   return Object.assign({}, slot, {
-    amount: weight(slot.quantity, preference, slot.unit) + ' ' + (slot.unit === '斤' ? unitLabel(preference) : slot.unit || ''),
+    amount: weightText(slot.quantity, preference, slot.unit),
     label: slot.code + ' · ' + (slot.productName || '未绑定商品'),
     estimate: Math.round(Number(slot.quantity) * Number(slot.headCount || 0) + 1e-8),
   })
 }
-module.exports = { unitLabel, decimal, weight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView }
+module.exports = { unitLabel, decimal, weight, weightParts, weightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView }

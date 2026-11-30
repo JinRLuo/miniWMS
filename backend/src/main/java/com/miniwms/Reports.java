@@ -121,6 +121,7 @@ class Reports {
                 (ResultSet row) -> {
                     var m = MOVEMENT.mapRow(row, row.getRow());
                     var displayUnit = m.headCount() == null ? UserPreferences.WeightUnit.JIN : weightUnit;
+                    var scale = displayUnit.exportScale(m.unit(), m.quantity(), m.beforeQty(), m.afterQty());
                     try {
                         csv(writer, Instant.ofEpochMilli(m.createdAt()).atZone(zone).toOffsetDateTime().toString(),
                                 switch (m.type()) {
@@ -129,9 +130,9 @@ class Reports {
                                     case TRANSFER_OUT -> "移库转出";
                                     case TRANSFER_IN -> "移库转入";
                                 },
-                                m.documentNo(), m.sku(), m.product(), m.slot(), displayUnit.display(m.quantity(), m.unit()).stripTrailingZeros().toPlainString(),
-                                displayUnit.display(m.beforeQty(), m.unit()).stripTrailingZeros().toPlainString(),
-                                displayUnit.display(m.afterQty(), m.unit()).stripTrailingZeros().toPlainString(), m.operator(), m.note(), displayUnit.label(m.unit()), m.headCount() == null ? "" : m.headCount().toString());
+                                m.documentNo(), m.sku(), m.product(), m.slot(), scale.display(m.quantity()).stripTrailingZeros().toPlainString(),
+                                scale.display(m.beforeQty()).stripTrailingZeros().toPlainString(),
+                                scale.display(m.afterQty()).stripTrailingZeros().toPlainString(), m.operator(), m.note(), scale.unit(), m.headCount() == null ? "" : m.headCount().toString());
                     } catch (IOException ex) {
                         throw new UncheckedIOException(ex);
                     }

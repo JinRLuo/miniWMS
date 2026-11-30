@@ -13,11 +13,14 @@ class UserPreferences {
     enum WeightUnit {
         JIN, GRAM;
 
-        BigDecimal display(BigDecimal quantity, String unit) {
-            return this == GRAM && "斤".equals(unit) ? quantity.multiply(BigDecimal.valueOf(500)) : quantity;
+        ExportScale exportScale(String unit, BigDecimal... quantities) {
+            if (this != GRAM || !"斤".equals(unit)) return new ExportScale(BigDecimal.ONE, unit);
+            boolean kilograms = java.util.Arrays.stream(quantities).anyMatch(value -> value.abs().compareTo(BigDecimal.valueOf(2)) >= 0);
+            return kilograms ? new ExportScale(new BigDecimal("0.5"), "kg") : new ExportScale(BigDecimal.valueOf(500), "g");
         }
-
-        String label(String unit) { return this == GRAM && "斤".equals(unit) ? "克" : unit; }
+    }
+    record ExportScale(BigDecimal factor, String unit) {
+        BigDecimal display(BigDecimal quantity) { return quantity.multiply(factor); }
     }
     record Settings(@NotNull WeightUnit weightUnit) {}
     private final WarehouseDb db;

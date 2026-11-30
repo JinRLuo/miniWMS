@@ -69,14 +69,21 @@ class UserPreferencesTest {
         assertThat(jin).contains("\"0.125\",\"0\",\"0.125\"").contains("\"斤\",\"33\"");
         preferences.save(operator.id(),new UserPreferences.Settings(UserPreferences.WeightUnit.GRAM));
         String grams = csv(session,product.id());
-        assertThat(grams).contains("\"62.5\",\"0\",\"62.5\"").contains("\"克\",\"33\"");
+        assertThat(grams).contains("\"62.5\",\"0\",\"62.5\"").contains("\"g\",\"33\"");
         assertThat(db.slot(slot).quantity()).isEqualByComparingTo("0.125");
         assertThat(db.slot(slot).headCount()).isEqualTo(33);
         assertThat(db.slot(slot).getEstimatedCount()).isEqualByComparingTo("4");
-        assertThat(UserPreferences.WeightUnit.GRAM.display(new BigDecimal("12"),"件")).isEqualByComparingTo("12");
-        assertThat(UserPreferences.WeightUnit.GRAM.label("件")).isEqualTo("件");
+        var pieces = UserPreferences.WeightUnit.GRAM.exportScale("件", new BigDecimal("12"));
+        assertThat(pieces.display(new BigDecimal("12"))).isEqualByComparingTo("12");
+        assertThat(pieces.unit()).isEqualTo("件");
         preferences.save(operator.id(),new UserPreferences.Settings(UserPreferences.WeightUnit.JIN));
         assertThat(csv(session,product.id())).isEqualTo(jin);
+        stock.adjust(operator.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),new BigDecimal("1.876"),"METRIC-KG",null),2);
+        preferences.save(operator.id(),new UserPreferences.Settings(UserPreferences.WeightUnit.GRAM));
+        assertThat(csv(session,product.id())).contains("\"0.938\",\"0.0625\",\"1.0005\"").contains("\"kg\",\"33\"");
+        stock.adjust(operator.id(),Stock.Type.OUT,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),new BigDecimal("0.001"),"METRIC-HALF-GRAM",null),2);
+        assertThat(csv(session,product.id())).contains("\"0.0005\",\"1.0005\",\"1\"");
+        assertThat(db.slot(slot).quantity()).isEqualByComparingTo("2");
     }
 
     @Test

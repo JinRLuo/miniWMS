@@ -10,7 +10,7 @@ import DateInput from './DateInput.vue'
 import { useWeight } from '../weight'
 
 const props = defineProps<{ slots: Slot[]; today: string; warehouse: Warehouse; units: string[]; catalog: Product[] }>()
-const { formatWeight, displayUnit } = useWeight()
+const { weightText, displayUnit } = useWeight()
 const defaultFrom = new Date(Date.parse(props.today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0, 10)
 const from = ref(defaultFrom)
 const to = ref(props.today)
@@ -73,7 +73,7 @@ onMounted(load)
       <div class="panel-head"><div><h2>商品出库排行</h2><p>所选期间</p></div></div>
       <div v-if="ranked.length" class="rank-list">
         <div v-for="product in ranked" :key="product.id">
-          <div><span>{{ product.name }}</span><strong>{{ formatWeight(product.outbound, product.unit) }} {{ displayUnit(product.unit) }}</strong></div>
+          <div><span>{{ product.name }}</span><strong>{{ weightText(product.outbound, product.unit) }}</strong></div>
           <div class="bar-track"><i :style="{ width: (100 * product.outbound / largest) + '%' }"></i></div>
         </div>
       </div>
@@ -86,11 +86,11 @@ onMounted(load)
       <table v-if="products.length">
         <thead><tr><th>商品</th><th>期间入库</th><th>期间出库</th><th>净入库</th><th>当前库存</th><th>库位</th></tr></thead>
         <tbody><template v-for="p in products" :key="p.id">
-          <tr><td>{{ p.name }}<small class="code">{{ p.sku }}</small></td><td>{{ formatWeight(p.inbound, p.unit) }} {{ displayUnit(p.unit) }}</td>
-            <td>{{ formatWeight(p.outbound, p.unit) }} {{ displayUnit(p.unit) }}</td><td>{{ formatWeight(p.inbound - p.outbound, p.unit) }} {{ displayUnit(p.unit) }}</td><td>{{ formatWeight(p.quantity, p.unit) }} {{ displayUnit(p.unit) }}</td>
+          <tr><td>{{ p.name }}<small class="code">{{ p.sku }}</small></td><td>{{ weightText(p.inbound, p.unit) }}</td>
+            <td>{{ weightText(p.outbound, p.unit) }}</td><td>{{ weightText(p.inbound - p.outbound, p.unit) }}</td><td>{{ weightText(p.quantity, p.unit) }}</td>
             <td><button class="text-button" :aria-expanded="expanded === p.id" @click="expanded = expanded === p.id ? undefined : p.id">库位分布</button></td></tr>
           <tr v-if="expanded === p.id" class="distribution"><td colspan="6">
-            <div v-for="slot in slots.filter(s => s.productId === p.id)" :key="slot.id"><span class="code">{{ slot.code }}</span> {{ formatWeight(slot.quantity, p.unit) }} {{ displayUnit(p.unit) }}</div>
+            <div v-for="slot in slots.filter(s => s.productId === p.id)" :key="slot.id"><span class="code">{{ slot.code }}</span> {{ weightText(slot.quantity, p.unit) }}</div>
             <span v-if="!slots.some(s => s.productId === p.id)" class="muted">暂无绑定库位。</span>
           </td></tr>
         </template></tbody>

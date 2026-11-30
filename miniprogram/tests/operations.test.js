@@ -89,6 +89,32 @@ test('gram input sends jin quantity and a different warehouse cannot be selected
   assert.equal(page.validate(), 0.001)
   assert.throws(() => page.select(Object.assign({}, slot, { warehouseId: 1 })), /切换仓库/)
 })
+test('metric input defaults to grams and switching to kilograms preserves the submitted physical weight', async () => {
+  app.preferences.weightUnit = 'GRAM'
+  const page = await setup()
+  assert.equal(page.data.inputUnit, 'GRAM')
+  assert.equal(page.data.unit, 'g')
+  page.input(event('quantity', '1500.5'))
+  assert.equal(page.validate(), 3.001)
+  assert.equal(page.data.selected.amount, '2.5 kg')
+  assert.equal(page.data.preview, '4.0005 kg')
+  const toggle = unit => ({ currentTarget: { dataset: { unit } } })
+  page.changeInputUnit(toggle('KILOGRAM'))
+  assert.equal(page.data.quantity, '1.5005')
+  assert.equal(page.data.unit, 'kg')
+  assert.equal(page.validate(), 3.001)
+  page.changeInputUnit(toggle('GRAM'))
+  assert.equal(page.data.quantity, '1500.5')
+  page.input(event('quantity', '0.6'))
+  page.changeInputUnit(toggle('KILOGRAM'))
+  assert.equal(page.data.inputUnit, 'GRAM')
+  assert.match(page.data.validation, /0.5 克/)
+  page.input(event('quantity', '500'))
+  page.changeInputUnit(toggle('KILOGRAM'))
+  page.setData({ pending: { body: { quantity: 1 } } })
+  page.changeInputUnit(toggle('GRAM'))
+  assert.equal(page.data.inputUnit, 'KILOGRAM')
+})
 
 test('snack operations preserve product units and reject fractional quantities with a gram preference', async () => {
   app.warehouse = { id: 1, type: 'GENERAL' }

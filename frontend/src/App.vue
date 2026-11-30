@@ -295,7 +295,7 @@ onBeforeUnmount(() => {
     <div class="onboarding-card">
       <div class="brand"><span class="brand-icon"><Package :size="25" /></span><strong>Mini WMS</strong></div>
       <h1>设置员工姓名</h1>
-      <p class="muted">首次登录请填写员工姓名，用于显示出入库操作人。网页与小程序共用此姓名。</p>
+      <p class="muted">首次登录请填写员工姓名，用于显示出入库操作人。</p>
       <EmployeeName :account="user" first-time @saved="employeeNameSaved" />
       <p v-if="dataError" class="error" role="alert">{{ dataError }}</p>
       <button class="text-button" :disabled="busy" @click="logout">退出当前账号</button>
@@ -314,7 +314,7 @@ onBeforeUnmount(() => {
         <span><strong>Mini WMS</strong><small>多仓库存管理</small></span></a>
       <div v-if="warehouses.length > 1" class="warehouse-switch" aria-label="切换仓库">
         <button v-for="w in warehouses" :key="w.id" :disabled="stockLocked" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">
-          <Warehouse :size="18" /><span>{{ w.name }}<small>{{ w.type === 'FISH_MAW' ? '按格子 · ' + (preferences.weightUnit === 'GRAM' ? '克' : '斤') : '按货架层' }}</small></span>
+          <Warehouse :size="18" /><span>{{ w.name }}<small>{{ w.type === 'FISH_MAW' ? '按格子 · ' + (preferences.weightUnit === 'GRAM' ? '克/千克' : '斤') : '按货架层' }}</small></span>
         </button>
       </div>
       <nav class="side-nav" aria-label="主导航">
