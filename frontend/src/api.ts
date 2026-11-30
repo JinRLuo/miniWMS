@@ -40,10 +40,11 @@ export async function api<T>(path: string, body?: unknown, method = body === und
   } finally { window.clearTimeout(timer) }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
-    if (response.status === 401 && path !== '/auth/login' && path !== '/auth/me') {
+    if (response.status === 401 && path !== '/auth/me') {
       window.dispatchEvent(new Event('wms:session-expired'))
     }
     if (response.status === 403 && data.code === 'ACCOUNT_PENDING') window.dispatchEvent(new Event('wms:account-pending'))
+    if (response.status === 403 && data.code === 'EMPLOYEE_NAME_REQUIRED') window.dispatchEvent(new Event('wms:employee-name-required'))
     throw new ApiError(response.status, data.message || '请求失败（' + response.status + '）', data.code)
   }
   return response.status === 204 ? undefined as T : await response.json() as T

@@ -22,6 +22,10 @@ class WarehouseMigrationTest {
         }
         Flyway.configure().dataSource(url, "sa", "").load().migrate();
         try (var c = DriverManager.getConnection(url, "sa", ""); var s = c.createStatement()) {
+            try (var r = s.executeQuery("SELECT display_name,employee_name_set FROM users WHERE id=1")) {
+                assertThat(r.next()).isTrue(); assertThat(r.getString(1)).isEqualTo("员工");
+                assertThat(r.getBoolean(2)).isFalse();
+            }
             try (var r = s.executeQuery("SELECT name FROM warehouses WHERE id=1")) {
                 assertThat(r.next()).isTrue(); assertThat(r.getString(1)).isEqualTo("零食仓库");
             }

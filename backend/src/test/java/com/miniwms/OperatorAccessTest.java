@@ -32,7 +32,7 @@ class OperatorAccessTest {
 
     @Test
     void managementAndReportApisRequireAnAdministratorWhileOperationsRemainAvailable() throws Exception {
-        long admin=accounts.loadUserByUsername("admin").id();
+        long admin=accounts.findByUsername("admin").id();
         var operator=operator(admin); var own=login(operator.username(),PASSWORD);var administrator=login("admin","test-admin-password");
         var f=fixture(admin);
         for(String path:List.of("/api/products","/api/shelves","/api/slots","/api/slots/"+f.slot()+"/qrcode",
@@ -70,7 +70,7 @@ class OperatorAccessTest {
 
     @Test
     void recordsPaginationCsvAndFilterChoicesNeverExposeOtherOperatorsRecords() throws Exception {
-        long admin=accounts.loadUserByUsername("admin").id();
+        long admin=accounts.findByUsername("admin").id();
         var first=operator(admin);var second=operator(admin);var own=login(first.username(),PASSWORD);
         var f=fixture(admin);var other=fixture(admin);
         stock.adjust(first.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"OWN-ACCESS",null),2);
@@ -113,7 +113,7 @@ class OperatorAccessTest {
 
     @Test
     void operatorChoicesAndExactFilterKeepSameNameAndInactiveAccountsDistinct() throws Exception {
-        long admin=accounts.loadUserByUsername("admin").id();
+        long admin=accounts.findByUsername("admin").id();
         var first=operator(admin);var second=operator(admin);var unused=operator(admin);
         var administrator=login("admin","test-admin-password");var own=login(first.username(),PASSWORD);
         var f=fixture(admin);
@@ -155,8 +155,7 @@ class OperatorAccessTest {
         return new Fixture(p.id(),s.id(),slot);
     }
     private MockHttpSession login(String username,String password) throws Exception {
-        return (MockHttpSession)mvc.perform(post("/api/auth/login").with(csrf()).param("username",username).param("password",password))
-                .andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
+        return TestSessions.wechat(accounts, db, username);
     }
     private record Fixture(long product,long shelf,long slot) {}
 }

@@ -98,7 +98,7 @@ class WeChatAuthTest {
         assertThat(first.displayName()).isEqualTo("微信用户" + first.id());
         // A pre-upgrade WeChat account keeps its optional historical data.
         db.jdbc.update("UPDATE users SET phone=? WHERE id=?", "13900001111", first.id());
-        long admin = accounts.loadUserByUsername("admin").id();
+        long admin = accounts.findByUsername("admin").id();
         accounts.save(first.id(), new Accounts.Form(first.username(), "已授权微信用户", Accounts.Role.OPERATOR, true, null, true), admin);
         var again = wechat.login(new WeChatClient.Identity(identity.appId(), identity.openId()));
         assertThat(again.id()).isEqualTo(first.id()); assertThat(again.approved()).isTrue();
@@ -108,8 +108,6 @@ class WeChatAuthTest {
         assertThat(other.id()).isNotEqualTo(first.id()); assertThat(other.approved()).isFalse();
         var caseDifferent = wechat.login(new WeChatClient.Identity(identity.appId(), identity.openId().toUpperCase(java.util.Locale.ROOT)));
         assertThat(caseDifferent.id()).isNotEqualTo(first.id());
-        assertThatThrownBy(() -> accounts.loadUserByUsername(first.username()))
-                .isInstanceOf(org.springframework.security.core.userdetails.UsernameNotFoundException.class);
         mvc.perform(post("/api/auth/login").with(csrf()).param("username", first.username()).param("password", "anything"))
                 .andExpect(status().isUnauthorized());
         assertThatThrownBy(() -> accounts.save(first.id(), new Accounts.Form(first.username(), "用户", Accounts.Role.OPERATOR, true,
@@ -156,8 +154,7 @@ class WeChatAuthTest {
                 .content("{\"loginCode\":\"login\"}")) .andExpect(status().isOk()).andReturn().getRequest().getSession(false);
     }
     private MockHttpSession administrator() throws Exception {
-        return (MockHttpSession) mvc.perform(post("/api/auth/login").with(csrf()).param("username", "admin")
-                .param("password", "test-admin-password")).andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
+        return TestSessions.wechat(accounts, db, "admin");
     }
     private void save(Accounts.Principal user, boolean approved, boolean active, Accounts.Role role, MockHttpSession admin) throws Exception {
         mvc.perform(put("/api/admin/users/" + user.id()).servletPath("/api/admin/users/" + user.id()).session(admin).with(csrf())

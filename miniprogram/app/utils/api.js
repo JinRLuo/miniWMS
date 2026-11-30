@@ -54,7 +54,7 @@ function transport(path, data, method = 'GET', headers = {}, notifyExpired = tru
         const status = response.statusCode
         if (status >= 200 && status < 300) { resolve(status === 204 ? undefined : response.data); return }
         if (status === 403) csrf = ''
-        if (status === 401 && !['/auth/login', '/auth/wechat/login'].includes(path)) { clearSession(); if (notifyExpired) expired() }
+        if (status === 401 && path !== '/auth/wechat/login') { clearSession(); if (notifyExpired) expired() }
         const code = response.data && response.data.code
         if (status === 403 && code === 'ACCOUNT_PENDING') pending()
         const message = path === '/auth/wechat/login' && status === 401
@@ -79,7 +79,7 @@ async function csrfToken() {
   return csrfRequest
 }
 
-async function api(path, body, method = body === undefined ? 'GET' : 'POST', form = false) {
+async function api(path, body, method = body === undefined ? 'GET' : 'POST') {
   const currentGeneration = generation
   if (!path.startsWith('/auth/') && path !== '/warehouses') {
     if (!warehouseId) throw new ApiError(0, '仓库尚未加载，请返回工作台重试')
@@ -88,10 +88,10 @@ async function api(path, body, method = body === undefined ? 'GET' : 'POST', for
   const headers = {}
   if (method !== 'GET') headers['X-XSRF-TOKEN'] = await csrfToken()
   if (generation !== currentGeneration) throw new ApiError(401, '登录状态已更新，请重试')
-  if (body !== undefined) headers['Content-Type'] = form ? 'application/x-www-form-urlencoded' : 'application/json'
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
   const result = await transport(path, body, method, headers)
   // Spring rotates both session ID and CSRF cookie at authentication boundaries.
-  if (['/auth/login', '/auth/wechat/login', '/auth/logout', '/auth/password'].includes(path)) csrf = ''
+  if (['/auth/wechat/login', '/auth/logout'].includes(path)) csrf = ''
   return result
 }
 

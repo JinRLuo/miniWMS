@@ -83,6 +83,7 @@ class WeChatWebLoginApi {
         context.setAuthentication(auth);
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
+        request.getSession().setAttribute(Security.LOGIN_CHANNEL, Security.WEB);
         return noCache(user.view());
     }
 

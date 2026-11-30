@@ -19,6 +19,7 @@ export interface Account {
   approved: boolean
   phone: string | null
   wechatBound: boolean
+  employeeNameSet: boolean
 }
 export interface Product {
   id: number

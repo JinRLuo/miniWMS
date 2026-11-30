@@ -10,7 +10,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -51,14 +50,10 @@ class WarehouseApi {
     @GetMapping("/auth/me")
     Accounts.View me(@AuthenticationPrincipal Accounts.Principal user) { return user.view(); }
 
-    @PutMapping("/auth/password")
-    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
-    void changePassword(@Valid @RequestBody Accounts.PasswordChange form,
-                        @AuthenticationPrincipal Accounts.Principal user, HttpServletRequest request) {
-        accounts.changePassword(user.id(), form);
-        var session = request.getSession(false);
-        if (session != null) session.invalidate();
-        SecurityContextHolder.clearContext();
+    @PutMapping("/auth/profile")
+    Accounts.View saveProfile(@Valid @RequestBody Accounts.Profile form,
+                              @AuthenticationPrincipal Accounts.Principal user) {
+        return accounts.saveProfile(user.id(), form);
     }
 
     @GetMapping("/admin/users")
@@ -66,12 +61,13 @@ class WarehouseApi {
 
     @PostMapping("/admin/users")
     Accounts.View createUser(@Valid @RequestBody Accounts.Form form, @AuthenticationPrincipal Accounts.Principal user) {
-        return accounts.save(null, form, user.id());
+        throw ApiError.bad("新员工请先使用微信登录，系统会自动创建账号");
     }
 
     @PutMapping("/admin/users/{id}")
     Accounts.View updateUser(@PathVariable long id, @Valid @RequestBody Accounts.Form form,
                              @AuthenticationPrincipal Accounts.Principal user) {
+        if (form.password() != null) throw ApiError.bad("账号仅支持微信登录，无需设置密码");
         return accounts.save(id, form, user.id());
     }
 

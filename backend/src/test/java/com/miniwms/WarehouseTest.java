@@ -50,7 +50,7 @@ class WarehouseTest {
 
     @BeforeEach
     void findAdmin() {
-        admin = accounts.loadUserByUsername("admin");
+        admin = accounts.findByUsername("admin");
     }
 
     @Test
@@ -336,9 +336,7 @@ class WarehouseTest {
     }
 
     private MockHttpSession session(String username, String password) throws Exception {
-        return (MockHttpSession) mvc.perform(post("/api/auth/login").with(csrf())
-                .param("username", username).param("password", password))
-                .andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
+        return TestSessions.wechat(accounts, db, username);
     }
 
     private Accounts.View operator() {

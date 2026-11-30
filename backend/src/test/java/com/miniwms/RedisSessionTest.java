@@ -11,7 +11,6 @@ import java.math.BigDecimal;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -84,7 +83,7 @@ class RedisSessionTest {
 
                 var db = second.getBean(WarehouseDb.class);
                 var accounts = second.getBean(Accounts.class);
-                long admin = accounts.loadUserByUsername("admin").id();
+                long admin = accounts.findByUsername("admin").id();
                 var slot = db.slot(slotId);
                 assertThat(get(client, "/slots?warehouseId=2").statusCode()).isEqualTo(200);
                 second.getBean(Stock.class).adjust(admin, Stock.Type.IN, new Stock.Adjust(UUID.randomUUID(), slotId,
@@ -113,28 +112,24 @@ class RedisSessionTest {
                 repository.save(expired);
                 assertThat(get(expiryClient, "/auth/me").statusCode()).isEqualTo(401);
 
-                var passwordUser = accounts.save(null, new Accounts.Form("redis-password-user", "密码测试", Accounts.Role.OPERATOR,
+                var profileUser = accounts.save(null, new Accounts.Form("redis-profile-user", "员工测试", Accounts.Role.OPERATOR,
                         true, PASSWORD), admin);
                 var passwordCookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
                 var passwordClient = HttpClient.newBuilder().cookieHandler(passwordCookies).build();
                 var staleCookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
                 var staleClient = HttpClient.newBuilder().cookieHandler(staleCookies).build();
-                login(passwordClient, passwordUser.username(), PASSWORD);
-                login(staleClient, passwordUser.username(), PASSWORD);
+                login(passwordClient, profileUser.username(), PASSWORD);
+                login(staleClient, profileUser.username(), PASSWORD);
                 String passwordSession = sessionId(passwordCookies), staleSession = sessionId(staleCookies);
                 String passwordCsrf = json.readTree(get(passwordClient, "/auth/csrf").body()).get("token").asText();
-                String newPassword = PASSWORD + "-new";
-                var changed = passwordClient.send(HttpRequest.newBuilder(URI.create(base + "/auth/password"))
+                var changed = passwordClient.send(HttpRequest.newBuilder(URI.create(base + "/auth/profile"))
                         .header("Content-Type", "application/json").header("X-XSRF-TOKEN", passwordCsrf)
-                        .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(new Accounts.PasswordChange(PASSWORD, newPassword, newPassword))))
+                        .PUT(HttpRequest.BodyPublishers.ofString("{\"displayName\":\"新员工姓名\"}"))
                         .build(), HttpResponse.BodyHandlers.ofByteArray());
-                assertThat(changed.statusCode()).isEqualTo(204);
-                assertThat(repository.findById(passwordSession)).isNull();
-                assertThat(get(passwordClient, "/auth/me").statusCode()).isEqualTo(401);
-                assertThat(get(staleClient, "/auth/me").statusCode()).isEqualTo(401);
-                assertThat(repository.findById(staleSession)).isNull();
-                login(passwordClient, passwordUser.username(), newPassword);
-                assertThat(get(passwordClient, "/auth/me").statusCode()).isEqualTo(200);
+                assertThat(changed.statusCode()).isEqualTo(200);
+                assertThat(repository.findById(passwordSession)).isNotNull();
+                assertThat(repository.findById(staleSession)).isNotNull();
+                assertThat(json.readTree(get(staleClient, "/auth/me").body()).get("displayName").asText()).isEqualTo("新员工姓名");
 
                 String csrf = json.readTree(get(client, "/auth/csrf").body()).get("token").asText();
                 assertThat(send(client, "/auth/logout", "", csrf).statusCode()).isEqualTo(204);
@@ -158,8 +153,8 @@ class RedisSessionTest {
                 "--spring.session.redis.namespace=" + namespace + ":session", "--spring.cache.redis.key-prefix=" + namespace + ":cache:",
                 "--wms.admin-password=" + PASSWORD, "--wms.demo=true", "--wms.public-url=" + origin,
                 "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
-        var context = (ServletWebServerApplicationContext) new SpringApplicationBuilder(MiniWms.class)
-                .profiles("redis").run(args.toArray(String[]::new));
+        var context = (ServletWebServerApplicationContext) new SpringApplicationBuilder(MiniWms.class, FixtureWeChatConfiguration.class)
+                .profiles("redis", "test-wechat-fixture").run(args.toArray(String[]::new));
         base = "http://127.0.0.1:" + context.getWebServer().getPort() + "/api";
         return context;
     }
@@ -177,9 +172,11 @@ class RedisSessionTest {
 
     private HttpResponse<byte[]> login(HttpClient client, String username, String password) throws Exception {
         String csrf = json.readTree(get(client, "/auth/csrf").body()).get("token").asText();
-        var response = send(client, "/auth/login", "username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
-                + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8), csrf);
-        assertThat(response.statusCode()).isEqualTo(204);
+        var response = client.send(HttpRequest.newBuilder(URI.create(base + "/auth/wechat/login"))
+                .header("X-XSRF-TOKEN", csrf).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(java.util.Map.of("loginCode", username))))
+                .build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).isEqualTo(200);
         return response;
     }
 

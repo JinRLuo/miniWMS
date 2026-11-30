@@ -4,7 +4,7 @@ const { fresh, mockWx } = require('./helpers')
 beforeEach(fresh)
 const ok = (options, data, cookies = [], statusCode = 200) => options.success({ statusCode, data, cookies, header: {} })
 
-test('login carries CSRF cookie and form data, then accepts rotated session and token', async () => {
+test('WeChat login carries CSRF cookie and JSON, then accepts rotated session and token', async () => {
   const requests = []
   mockWx(options => {
     requests.push(options)
@@ -13,10 +13,10 @@ test('login carries CSRF cookie and form data, then accepts rotated session and 
     else ok(options, { weightUnit: 'GRAM' })
   })
   const { api } = require('../app/utils/api')
-  await api('/auth/login', { username: 'operator', password: 'demo' }, 'POST', true)
+  await api('/auth/wechat/login', { loginCode: 'wx-code' })
   assert.equal(requests[1].header['X-XSRF-TOKEN'], 'before')
   assert.equal(requests[1].header.Cookie, 'XSRF-TOKEN=t')
-  assert.equal(requests[1].header['Content-Type'], 'application/x-www-form-urlencoded')
+  assert.equal(requests[1].header['Content-Type'], 'application/json')
   await api('/auth/preferences', { weightUnit: 'GRAM' }, 'PUT')
   assert.equal(requests[2].header.Cookie, 'JSESSIONID=new-session')
   assert.equal(requests[3].header['X-XSRF-TOKEN'], 'after')

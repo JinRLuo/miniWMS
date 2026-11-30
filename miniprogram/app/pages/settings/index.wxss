@@ -1,4 +1,5 @@
 .profile { display: flex; gap: 22rpx; align-items: center; margin: 36rpx 0; }
+.name-input { margin: 24rpx 0; }
 .profile > view:last-child { min-width: 0; overflow-wrap: anywhere; }
 .avatar { background: #e0ebde; color: #245b48; width: 100rpx; height: 100rpx; flex: 0 0 100rpx; border-radius: 32rpx; text-align: center; font-size: 44rpx; font-weight: 700; line-height: 100rpx; }
 .page button.choice:not([size='mini']) { width: 100%; min-width: 0; background: #f7faf5; color: #78897c; border: 2rpx solid #e3ebe1; padding: 24rpx 12rpx; }

@@ -64,6 +64,11 @@ class WeChatWebLoginTest {
                 .andExpect(jsonPath("$.role").value("OPERATOR")).andExpect(jsonPath("$.wechatBound").value(true))
                 .andExpect(jsonPath("$.openId").doesNotExist()).andExpect(jsonPath("$.passwordHash").doesNotExist());
         assertThat(browser.getId()).isNotEqualTo(originalId);
+        mvc.perform(get("/api/stock/context").session(browser)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("EMPLOYEE_NAME_REQUIRED"));
+        mvc.perform(put("/api/auth/profile").session(browser).with(csrf()).contentType(APPLICATION_JSON)
+                .content("{\"displayName\":\"仓库员工\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.employeeNameSet").value(true));
         mvc.perform(get("/api/auth/preferences").session(browser)).andExpect(status().isOk()).andExpect(jsonPath("$.weightUnit").value("GRAM"));
         mvc.perform(get("/api/stock/context").session(browser)).andExpect(status().isOk());
         mvc.perform(get("/api/admin/users").session(browser)).andExpect(status().isForbidden());
@@ -94,10 +99,8 @@ class WeChatWebLoginTest {
         mvc.perform(post(BASE + "/confirm").servletPath(BASE + "/confirm").session(pending).with(csrf())
                 .contentType(APPLICATION_JSON).content(body(ticket))).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCOUNT_PENDING"));
-        var passwordSession = (MockHttpSession) mvc.perform(post("/api/auth/login").with(csrf())
-                .param("username", "admin").param("password", "test-admin-password")).andReturn().getRequest().getSession(false);
-        mvc.perform(post(BASE + "/confirm").session(passwordSession).with(csrf()).contentType(APPLICATION_JSON).content(body(ticket)))
-                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/auth/login").with(csrf()).param("username", "admin").param("password", "test-admin-password"))
+                .andExpect(status().isUnauthorized());
         mvc.perform(get(BASE + "/status")).andExpect(status().isBadRequest());
     }
 
@@ -168,7 +171,7 @@ class WeChatWebLoginTest {
         return accounts.find(user.id());
     }
     private void save(Accounts.Principal user, boolean approved, boolean active, Accounts.Role role) {
-        accounts.save(user.id(), new Accounts.Form(user.username(), user.displayName(), role, active, null, approved), accounts.loadUserByUsername("admin").id());
+        accounts.save(user.id(), new Accounts.Form(user.username(), user.displayName(), role, active, null, approved), accounts.findByUsername("admin").id());
     }
     private MockHttpSession miniSession(Accounts.Principal user) throws Exception {
         var openId = db.jdbc.queryForObject("SELECT open_id FROM wechat_accounts WHERE user_id=?", byte[].class, user.id());

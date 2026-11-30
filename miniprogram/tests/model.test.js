@@ -1,6 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { quantityInput, weight, scanToken, entryToken, passwordError, requestId, movement, weekRange } = require('../app/utils/model')
+const { quantityInput, weight, scanToken, entryToken, requestId, movement, weekRange } = require('../app/utils/model')
 
 test('warehouse week runs Monday through Sunday across month and year boundaries', () => {
   for (const day of ['2026-11-23', '2026-11-28', '2026-11-29']) {
@@ -28,15 +28,6 @@ test('existing QR labels and encoded mini program entry resolve only a token', (
   assert.equal(scanToken('pages/operations/index?token=' + token), token)
   assert.equal(entryToken({ query: {} }), '')
   for (const raw of ['https://example.com', token + 'bad', 'wrong-' + token, '%xx']) assert.throws(() => scanToken(raw))
-})
-test('password byte length, matching and old password constraints', () => {
-  assert.equal(passwordError('old', 'new-password-2026', 'new-password-2026'), '')
-  assert.match(passwordError('', 'new-password-2026', 'new-password-2026'), /当前密码/)
-  assert.match(passwordError('old', 'a'.repeat(73), 'a'.repeat(73)), /72 字节/)
-  assert.equal(passwordError('old', '中'.repeat(24), '中'.repeat(24)), '')
-  assert.match(passwordError('old', '中'.repeat(25), '中'.repeat(25)), /72 字节/)
-  assert.match(passwordError('same-password', 'same-password', 'same-password'), /不能与当前密码相同/)
-  assert.match(passwordError('old', 'new-password-2026', 'different-password'), /不一致/)
 })
 test('request IDs are UUIDs and movement views preserve direction and units', () => {
   assert.match(requestId(), /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)

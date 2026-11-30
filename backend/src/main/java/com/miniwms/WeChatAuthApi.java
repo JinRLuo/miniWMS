@@ -40,6 +40,7 @@ class WeChatAuthApi {
         context.setAuthentication(auth);
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
+        request.getSession().setAttribute(Security.LOGIN_CHANNEL, Security.MINI_PROGRAM);
         return user.view();
     }
 }

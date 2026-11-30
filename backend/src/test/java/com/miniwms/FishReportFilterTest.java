@@ -40,7 +40,7 @@ class FishReportFilterTest {
 
     @BeforeEach
     void seedMultipleSpecifications() throws Exception {
-        admin = accounts.loadUserByUsername("admin").id();
+        admin = accounts.findByUsername("admin").id();
         variety = "筛选白花%_" + UUID.randomUUID().toString().substring(0,8);
         first = fish(variety, 33, "5", "1.2", "0.5");
         duplicate = fish(variety, 33, "2.5", "0.5", "0.25");
@@ -178,8 +178,7 @@ class FishReportFilterTest {
         return new Fish(product,source,target);
     }
     private MockHttpSession login(String username,String password) throws Exception {
-        return (MockHttpSession)mvc.perform(post("/api/auth/login").with(csrf()).param("username",username).param("password",password))
-                .andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
+        return TestSessions.wechat(accounts, db, username);
     }
     private String export(MockHttpSession user,String variety,String heads) throws Exception {
         var result=mvc.perform(get("/api/stock/movements.csv").session(user).param("warehouseId","2").param("variety",variety).param("headCount",heads))

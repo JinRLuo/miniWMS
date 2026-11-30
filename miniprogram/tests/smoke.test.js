@@ -6,14 +6,15 @@ const path = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { fresh, mockWx, instance, loadPage } = require('./helpers')
 
-test('native client against an isolated Spring backend: session, units, retry, QR, role scope and password',
+test('native client against an isolated Spring backend: session, units, retry, QR, role scope and employee names',
   { skip: process.env.WMS_MINIPROGRAM_SMOKE !== '1', timeout: 60000 }, async t => {
     const root = path.resolve(__dirname, '../..')
     const jar = path.join(root, 'backend/target/miniwms-1.1.0.jar')
     assert.ok(existsSync(jar), 'First run: mvn -f backend/pom.xml package -DskipTests')
-    const server = spawn('java', ['-jar', jar, '--server.port=0', '--server.address=127.0.0.1',
-      '--spring.profiles.active=default', '--spring.datasource.url=jdbc:h2:mem:miniprogram_smoke;MODE=MySQL;DATABASE_TO_LOWER=TRUE',
-      '--spring.datasource.username=sa', '--spring.datasource.password=', '--wms.demo=true', '--wms.admin-password='],
+    const server = spawn('java', ['-Dloader.main=com.miniwms.SmokeBackend',
+      '-Dloader.path=' + path.join(root, 'backend/target/test-classes'), '-cp', jar, 'org.springframework.boot.loader.launch.PropertiesLauncher', '--server.port=0', '--server.address=127.0.0.1',
+      '--spring.profiles.active=default,test-wechat-fixture', '--spring.datasource.url=jdbc:h2:mem:miniprogram_smoke;MODE=MySQL;DATABASE_TO_LOWER=TRUE',
+      '--wms.wechat.require-approval=false', '--spring.datasource.username=sa', '--spring.datasource.password=', '--wms.demo=true', '--wms.admin-password='],
     { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
     t.after(() => server.kill('SIGTERM'))
     let logs = ''
@@ -22,7 +23,7 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     let port
     for (let i = 0; i < 200; i++) {
       const match = logs.match(/Tomcat started on port (\d+)/)
-      if (match) { port = Number(match[1]); break }
+      if (match && logs.includes('SMOKE_READY')) { port = Number(match[1]); break }
       if (server.exitCode !== null) assert.fail('Demo backend failed: ' + logs.slice(-3000))
       await delay(100)
     }
@@ -54,21 +55,14 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     const app = instance(definition)
     global.getApp = () => app
     app.onLaunch()
-    // Only this HTTP regression fixture uses password accounts; the shipped mini program uses WeChat.
     const { api, clearSession } = require('../app/utils/api')
-    async function fixtureLogin(username, password) {
+    async function fixtureLogin(code) {
       clearSession()
-      await api('/auth/login', { username, password }, 'POST', true)
-      // Seed only business-page fixtures; production App.ready rejects password sessions.
-      app.user = await api('/auth/me')
-      await app.loadSettings()
-      app._ready = Promise.resolve(app.user)
+      app._ready = null
+      wx.login = options => options.success({ code })
+      await app.ready()
     }
-    // The HTTP listener is ready slightly before Bootstrap finishes seeding the demo admin.
-    for (let i = 0; i < 40; i++) {
-      try { await fixtureLogin('admin', 'miniwms-demo-2026'); break }
-      catch (error) { if (error.status !== 401 || i === 39) throw error; await delay(100) }
-    }
+    await fixtureLogin('admin')
     assert.equal(app.user.role, 'ADMIN')
     assert.equal(app.warehouse.type, 'FISH_MAW')
     const home = loadPage('pages/home/index')
@@ -111,9 +105,14 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     const history = loadPage('pages/history/index')
     await history.initialize()
     assert.ok(history.data.rows.length > 0)
-    const operatorAccount = await api('/admin/users', { username: 'mp-smoke-operator', displayName: '小程序验收操作员', role: 'OPERATOR', active: true, password: 'operator-demo-2026' })
     await api('/auth/logout', undefined, 'POST')
-    await fixtureLogin('mp-smoke-operator', 'operator-demo-2026')
+    await fixtureLogin('mp-smoke-operator')
+    const operatorAccount = app.user
+    await settings.onShow()
+    settings.nameInput({ detail: { value: '小程序验收操作员' } })
+    await settings.saveName()
+    assert.equal(settings.data.nameError, '')
+    assert.equal(app.user.displayName, '小程序验收操作员')
     const start = requests.length
     await home.load()
     assert.equal(home.data.admin, false)
@@ -132,12 +131,8 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     await history.initialize()
     assert.equal(history.data.rows.length, 1)
     assert.equal(history.data.rows[0].operator, '小程序验收操作员')
-    await api('/auth/password', { currentPassword: 'operator-demo-2026', newPassword: 'operator-updated-2026', confirmPassword: 'operator-updated-2026' }, 'PUT')
-    await assert.rejects(api('/auth/me'), error => error.status === 401)
-    assert.ok(redirects > 0)
-    await fixtureLogin('mp-smoke-operator', 'operator-updated-2026')
-    assert.equal(app.user.role, 'OPERATOR')
-    await fixtureLogin('admin', 'miniwms-demo-2026')
+    await assert.rejects(api('/auth/password', {}, 'PUT'), error => error.status === 403)
+    await fixtureLogin('admin')
     await history.initialize()
     const selectedOperator = history.data.operators.findIndex(row => row.id === operatorAccount.id)
     assert.ok(selectedOperator > 0)

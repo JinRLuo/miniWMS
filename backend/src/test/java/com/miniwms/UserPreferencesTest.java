@@ -33,7 +33,7 @@ class UserPreferencesTest {
 
     @Test
     void eachAccountOwnsAPersistentPreferenceWithJinAsTheDefault() throws Exception {
-        long admin = accounts.loadUserByUsername("admin").id();
+        long admin = accounts.findByUsername("admin").id();
         var first = operator(admin); var second = operator(admin);
         var session = login(first.username());
         mvc.perform(get("/api/auth/preferences").session(session)).andExpect(status().isOk())
@@ -56,7 +56,7 @@ class UserPreferencesTest {
 
     @Test
     void gramExportsConvertWeightsWhileSourceInventoryAndHeadsStayUnchanged() throws Exception {
-        long admin = accounts.loadUserByUsername("admin").id();
+        long admin = accounts.findByUsername("admin").id();
         var operator = operator(admin);
         var product = catalog.saveProduct(null, new Catalog.ProductForm("WEIGHT-"+UUID.randomUUID(),"鱼胶",null,null,null,
                 "斤",null,null,true,null,2L,"白花",33),admin);
@@ -81,7 +81,7 @@ class UserPreferencesTest {
 
     @Test
     void specificationLockSurvivesClearingStockAndRejectsCoreChangesThroughTheApi() throws Exception {
-        long admin = accounts.loadUserByUsername("admin").id();
+        long admin = accounts.findByUsername("admin").id();
         var product = catalog.saveProduct(null,form("LOCK-"+UUID.randomUUID(),"白花",33,null),admin);
         assertThat(product.specificationLocked()).isFalse();
         product = catalog.saveProduct(product.id(),form(product.sku(),"黄花",40,null),admin);
@@ -117,8 +117,7 @@ class UserPreferencesTest {
     }
     private MockHttpSession adminSession() throws Exception { return session("admin","test-admin-password"); }
     private MockHttpSession session(String username,String password) throws Exception {
-        return (MockHttpSession)mvc.perform(post("/api/auth/login").with(csrf()).param("username",username).param("password",password))
-                .andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
+        return TestSessions.wechat(accounts, db, username);
     }
     private String csv(MockHttpSession session,long product) throws Exception {
         var result=mvc.perform(get("/api/stock/movements.csv").session(session).param("warehouseId","2").param("productId",""+product))

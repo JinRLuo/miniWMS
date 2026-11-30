@@ -25,6 +25,10 @@ for (const page of app.pages.concat(['custom-tab-bar/index', ...Object.values(ap
   for (const extension of ['js', 'json', 'wxml', 'wxss']) assert.ok(fs.existsSync(path.join(root, page + '.' + extension)), 'Missing ' + page + '.' + extension)
   const source = fs.readFileSync(path.join(root, page + '.wxml'), 'utf8')
   const script = fs.readFileSync(path.join(root, page + '.js'), 'utf8')
+  for (const match of source.matchAll(/\bwx:(if|elif)\s*=\s*(["'])([\s\S]*?)\2/g)) {
+    assert.ok(/^\s*\{\{[\s\S]+\}\}\s*$/.test(match[3]),
+      'wx:' + match[1] + ' must use {{ }} data binding in ' + page + '.wxml: ' + match[3])
+  }
   for (const match of source.matchAll(/src="(\/[^"{}]+)"/g)) {
     assert.ok(fs.existsSync(path.join(root, match[1])), 'Missing local image: ' + match[1])
   }

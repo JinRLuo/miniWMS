@@ -186,6 +186,11 @@ textarea { resize: vertical; }
 .preferences-panel > .panel-head { border-bottom: 1px solid var(--stroke); }
 .preferences-panel > .panel-head > svg { color: #6c8a7a; }
 .preferences-panel form { display: grid; gap: 18px; padding: 20px; }
+.preferences-body { padding: 20px; }
+.onboarding-page { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.onboarding-card { width: min(100%, 480px); display: grid; gap: 24px; padding: clamp(24px, 5vw, 40px); background: var(--white, #fff); border: 1px solid var(--stroke); border-radius: 18px; }
+.onboarding-card h1 { font-size: 28px; margin: 0; }
+.onboarding-card > p { line-height: 1.8; }
 .weight-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .weight-option { display: flex; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--stroke); border-radius: 12px; cursor: pointer; }
 .weight-option.selected { border-color: #268767; background: #f0f8f3; box-shadow: 0 0 0 1px #268767; }

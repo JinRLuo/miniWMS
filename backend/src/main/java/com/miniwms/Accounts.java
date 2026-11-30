@@ -8,7 +8,6 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -16,10 +15,11 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class Accounts implements UserDetailsService {
+class Accounts {
     enum Role { ADMIN, OPERATOR }
     record View(long id, String username, String displayName, Role role, boolean active,
-                boolean approved, String phone, boolean wechatBound) {}
+                boolean approved, String phone, boolean wechatBound, boolean employeeNameSet) {}
+    record Profile(@NotBlank @Size(max=100) String displayName) {}
     record Form(@NotBlank @Pattern(regexp="[A-Za-z0-9._-]{2,64}") String username,
                 @NotBlank @Size(max=100) String displayName, @NotNull Role role, @NotNull Boolean active,
                 @Size(min=12, max=72) String password, Boolean approved) {
@@ -27,12 +27,8 @@ class Accounts implements UserDetailsService {
             this(username, displayName, role, active, password, null);
         }
     }
-    record PasswordChange(@NotEmpty @Size(max=72) String currentPassword,
-                          @NotBlank @Size(min=12, max=72) String newPassword,
-                          @NotBlank @Size(max=72) String confirmPassword) {}
-
     record Principal(long id, String username, String displayName, String passwordHash, Role role, boolean active,
-                     boolean approved, String phone, boolean wechatBound)
+                     boolean approved, String phone, boolean wechatBound, boolean employeeNameSet)
             implements UserDetails {
         @Override public String getUsername() { return username; }
         @Override public String getPassword() { return passwordHash; }
@@ -41,13 +37,13 @@ class Accounts implements UserDetailsService {
             return List.of(new SimpleGrantedAuthority("ROLE_" + (approved ? role : "PENDING")));
         }
 
-        View view() { return new View(id, username, displayName, role, active, approved, phone, wechatBound); }
+        View view() { return new View(id, username, displayName, role, active, approved, phone, wechatBound, employeeNameSet); }
     }
 
     private static final RowMapper<Principal> USER = (r, n) -> new Principal(
             r.getLong("id"), r.getString("username"), r.getString("display_name"),
             r.getString("password_hash"), Role.valueOf(r.getString("role")), r.getBoolean("active"),
-            r.getBoolean("approved"), r.getString("phone"), "WECHAT".equals(r.getString("login_provider")));
+            r.getBoolean("approved"), r.getString("phone"), "WECHAT".equals(r.getString("login_provider")), r.getBoolean("employee_name_set"));
 
     private final WarehouseDb db;
     private final PasswordEncoder encoder;
@@ -57,10 +53,9 @@ class Accounts implements UserDetailsService {
         this.encoder = encoder;
     }
 
-    @Override
-    public Principal loadUserByUsername(String username) {
-        return db.jdbc.query("SELECT * FROM users WHERE username=? AND login_provider='PASSWORD'", USER, normalize(username)).stream()
-                .findFirst().orElseThrow(() -> new UsernameNotFoundException("账号或密码错误"));
+    Principal findByUsername(String username) {
+        return db.jdbc.query("SELECT * FROM users WHERE username=?", USER, normalize(username)).stream()
+                .findFirst().orElseThrow(() -> new UsernameNotFoundException("账号不存在"));
     }
 
     Principal find(long id) {
@@ -72,18 +67,16 @@ class Accounts implements UserDetailsService {
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
-    public void changePassword(long userId, PasswordChange form) {
-        db.lockActor(userId);
+    public View saveProfile(long userId, Profile form) {
+        db.one("SELECT id FROM users WHERE id=? FOR UPDATE", (r, n) -> r.getLong(1), "账号不存在", userId);
         var current = find(userId);
-        if (current.wechatBound()) throw ApiError.bad("微信账号请使用微信登录，无需设置仓库密码");
-        if (form.currentPassword().getBytes(StandardCharsets.UTF_8).length > 72
-                || !encoder.matches(form.currentPassword(), current.passwordHash()))
-            throw ApiError.bad("当前密码不正确，请重新输入");
-        if (!form.newPassword().equals(form.confirmPassword())) throw ApiError.bad("两次输入的新密码不一致");
-        if (form.currentPassword().equals(form.newPassword())) throw ApiError.bad("新密码不能与当前密码相同");
-        String password = hash(form.newPassword());
-        db.jdbc.update("UPDATE users SET password_hash=? WHERE id=?", password, userId);
-        db.audit(userId, "PASSWORD_CHANGE", userId);
+        if (!current.active() || !current.wechatBound()) throw ApiError.conflict("请重新使用微信登录");
+        String name = form.displayName().strip();
+        if (name.isBlank() || name.length() > 100 || name.codePoints().anyMatch(Character::isISOControl))
+            throw ApiError.bad("请填写有效的员工姓名，最多 100 个字符");
+        db.jdbc.update("UPDATE users SET display_name=?,employee_name_set=TRUE WHERE id=?", name, userId);
+        db.audit(userId, current.employeeNameSet() ? "PROFILE_EDIT" : "PROFILE_SETUP", userId);
+        return find(userId).view();
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)

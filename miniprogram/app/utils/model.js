@@ -73,15 +73,4 @@ function slotView(slot, preference) {
     estimate: Math.round(Number(slot.quantity) * Number(slot.headCount || 0) + 1e-8),
   })
 }
-function passwordError(current, next, confirm) {
-  if (!current) return '请输入当前密码'
-  if (next.length < 12) return '新密码至少需要 12 个字符'
-  // encodeURIComponent counts UTF-8 bytes and is available in the mini program runtime.
-  let bytes
-  try { bytes = encodeURIComponent(next).replace(/%[0-9A-F]{2}|./g, 'x').length } catch (_) { return '密码包含无效字符' }
-  if (bytes > 72) return '新密码最多支持 72 字节'
-  if (next !== confirm) return '两次输入的新密码不一致'
-  if (current === next) return '新密码不能与当前密码相同'
-  return ''
-}
-module.exports = { unitLabel, decimal, weight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView, passwordError }
+module.exports = { unitLabel, decimal, weight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView }

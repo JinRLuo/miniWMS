@@ -11,6 +11,7 @@ import Reports from './components/Reports.vue'
 import Users from './components/Users.vue'
 import Settings from './components/Settings.vue'
 import WeChatLogin from './components/WeChatLogin.vue'
+import EmployeeName from './components/EmployeeName.vue'
 import { weightUnitKey, type Preferences } from './weight'
 import { showTransfers } from './features'
 
@@ -50,13 +51,9 @@ const historyOperators = ref<OperatorChoice[]>([])
 const products = ref<Product[]>([])
 const shelves = ref<Shelf[]>([])
 const slots = ref<Slot[]>([])
-const username = ref('')
-const password = ref('')
 const opening = ref(true)
 const busy = ref(false)
 const error = ref('')
-const loginNotice = ref('')
-const loginMode = ref<'wechat' | 'password'>('wechat')
 const dataError = ref('')
 const stockLocked = ref(false)
 let loadVersion = 0
@@ -119,7 +116,7 @@ async function switchWarehouse(id: number) {
   await refresh()
 }
 async function prepareWarehouse() {
-  if (!user.value || user.value.approved === false) return
+  if (!user.value || !user.value.employeeNameSet || user.value.approved === false) return
   const [available, settings] = await Promise.all([api<WarehouseInfo[]>('/warehouses'), api<Preferences>('/auth/preferences')])
   warehouses.value = available
   if (!available.length) throw new Error('当前没有可用仓库，请联系管理员')
@@ -194,7 +191,7 @@ function accountPending() {
 }
 async function wechatSignedIn(account: Account) {
   user.value = account
-  error.value = ''; loginNotice.value = ''; dataError.value = ''
+  error.value = ''; dataError.value = ''
   readLocation()
   try { await prepareWarehouse() } catch (e) { dataError.value = errorMessage(e) }
 }
@@ -232,33 +229,20 @@ async function refresh() {
     dataError.value = ''
   } catch (e) { if (loadVersion === version) dataError.value = errorMessage(e) }
 }
-async function login() {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  loginNotice.value = ''
-  try {
-    await api('/auth/login', new URLSearchParams({ username: username.value.trim(), password: password.value }))
-    user.value = await api<Account>('/auth/me')
-    password.value = ''
-    readLocation()
-    await prepareWarehouse()
-  } catch (e) {
-    if (user.value) dataError.value = errorMessage(e)
-    else error.value = errorMessage(e)
-  }
-  finally { busy.value = false }
+function employeeNameRequired() {
+  if (user.value) user.value.employeeNameSet = false
+  loadVersion++
+  workspaceReady.value = false
+}
+async function employeeNameSaved(account: Account) {
+  user.value = account
+  dataError.value = ''
+  readLocation()
+  try { await prepareWarehouse() } catch (e) { dataError.value = errorMessage(e) }
 }
 async function logout() {
   try { await api('/auth/logout', undefined, 'POST'); expired(); error.value = '' }
   catch (e) { dataError.value = errorMessage(e) }
-}
-function passwordChanged() {
-  username.value = user.value?.username ?? username.value
-  expired()
-  password.value = ''
-  error.value = ''
-  loginNotice.value = '密码修改成功，请使用新密码登录。'
 }
 async function refreshUser() {
   try { user.value = await api<Account>('/auth/me') }
@@ -269,6 +253,7 @@ onMounted(async () => {
   window.addEventListener('popstate', locationChanged)
   window.addEventListener('wms:session-expired', expired)
   window.addEventListener('wms:account-pending', accountPending)
+  window.addEventListener('wms:employee-name-required', employeeNameRequired)
   try {
     user.value = await api<Account>('/auth/me')
     readLocation()
@@ -285,6 +270,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('popstate', locationChanged)
   window.removeEventListener('wms:session-expired', expired)
   window.removeEventListener('wms:account-pending', accountPending)
+  window.removeEventListener('wms:employee-name-required', employeeNameRequired)
 })
 </script>
 
@@ -299,17 +285,21 @@ onBeforeUnmount(() => {
     <section class="login-form">
       <div class="login-options form-stack">
         <h2>登录仓库</h2>
-        <WeChatLogin v-if="loginMode === 'wechat'" @signed-in="wechatSignedIn" />
-        <form v-else class="form-stack" @submit.prevent="login">
-        <label class="field">账号<input v-model="username" autocomplete="username" required placeholder="输入账号"></label>
-        <label class="field">密码<input v-model="password" autocomplete="current-password" type="password" required placeholder="输入密码"></label>
+        <p class="muted">使用微信扫一扫，打开小程序确认登录。</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <p v-if="loginNotice" class="success" role="status">{{ loginNotice }}</p>
-        <button class="primary" :disabled="busy">{{ busy ? '登录中…' : '登录' }} <ChevronRight :size="17" /></button>
-        </form>
-        <button class="text-button" type="button" :disabled="busy" @click="loginMode = loginMode === 'wechat' ? 'password' : 'wechat'; error = ''">{{ loginMode === 'wechat' ? '使用账号密码登录' : '使用微信扫码登录' }}</button>
+        <WeChatLogin @signed-in="wechatSignedIn" />
       </div>
     </section>
+  </main>
+  <main v-else-if="!user.employeeNameSet" class="onboarding-page">
+    <div class="onboarding-card">
+      <div class="brand"><span class="brand-icon"><Package :size="25" /></span><strong>Mini WMS</strong></div>
+      <h1>设置员工姓名</h1>
+      <p class="muted">首次登录请填写员工姓名，用于显示出入库操作人。网页与小程序共用此姓名。</p>
+      <EmployeeName :account="user" first-time @saved="employeeNameSaved" />
+      <p v-if="dataError" class="error" role="alert">{{ dataError }}</p>
+      <button class="text-button" :disabled="busy" @click="logout">退出当前账号</button>
+    </div>
   </main>
   <main v-else-if="user.approved === false" class="splash">
     <span class="brand-icon"><Package :size="24" /></span>
@@ -357,7 +347,7 @@ onBeforeUnmount(() => {
           <History v-else-if="page === 'history'" :warehouse="warehouse" :zone="workspaceInfo.zone" :today="workspaceInfo.today" :mobile="mobile" :own-only="!isAdmin" :initial-slot="historySlot" :products="historyProducts" :slots="historySlots" :operators="historyOperators" />
           <Reports v-else-if="isAdmin && page === 'reports' && summary" :catalog="products" :slots="slots" :warehouse="warehouse" :today="summary.today" :units="summary.units.map(u => u.unit)" />
           <Users v-else-if="page === 'users' && user.role === 'ADMIN'" @changed="refreshUser" />
-          <Settings v-else-if="page === 'settings'" :preferences="preferences" :account="user" @saved="preferences = $event" @password-changed="passwordChanged" />
+          <Settings v-else-if="page === 'settings'" :preferences="preferences" :account="user" @saved="preferences = $event" @account-saved="user = $event" />
         </template>
       </main>
       <nav v-if="mobile" class="mobile-nav" :style="{ '--mobile-nav-count': mobileNavigation.length }" aria-label="手机主导航">

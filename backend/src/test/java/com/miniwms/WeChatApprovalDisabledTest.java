@@ -50,7 +50,7 @@ class WeChatApprovalDisabledTest {
             mvc.perform(get(path).servletPath(path).session(session).param("warehouseId", "1"))
                     .andExpect(status().isForbidden());
 
-        long admin = accounts.loadUserByUsername("admin").id();
+        long admin = accounts.findByUsername("admin").id();
         String code = "AUTO" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         var product = catalog.saveProduct(null, new Catalog.ProductForm(code, "自动授权测试商品", null, null, null,
                 "件", null, 0, true, null), admin);
@@ -146,6 +146,6 @@ class WeChatApprovalDisabledTest {
 
     private void save(Accounts.Principal user, Accounts.Role role, boolean approved, boolean active) {
         accounts.save(user.id(), new Accounts.Form(user.username(), user.displayName(), role, active, null, approved),
-                accounts.loadUserByUsername("admin").id());
+                accounts.findByUsername("admin").id());
     }
 }
