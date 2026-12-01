@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Search } from 'lucide-vue-next'
 import { api, errorMessage, params } from '../api'
-import { type Product, type ProductStats, type Slot, type Trend, type Warehouse } from '../model'
+import { pieceText, type Product, type ProductStats, type Slot, type Trend, type Warehouse } from '../model'
 import TrendChart from './TrendChart.vue'
 import FishSpecFilter from './FishSpecFilter.vue'
 import AppSelect from './AppSelect.vue'
@@ -86,11 +86,11 @@ onMounted(load)
       <table v-if="products.length">
         <thead><tr><th>商品</th><th>期间入库</th><th>期间出库</th><th>净入库</th><th>当前库存</th><th>库位</th></tr></thead>
         <tbody><template v-for="p in products" :key="p.id">
-          <tr><td>{{ p.name }}<small class="code">{{ p.sku }}</small></td><td>{{ weightText(p.inbound, p.unit) }}</td>
-            <td>{{ weightText(p.outbound, p.unit) }}</td><td>{{ weightText(p.inbound - p.outbound, p.unit) }}</td><td>{{ weightText(p.quantity, p.unit) }}</td>
+          <tr><td>{{ p.name }}<small class="code">{{ p.sku }}</small></td><td>{{ weightText(p.inbound, p.unit) }}<small v-if="warehouse.type === 'FISH_MAW'">{{ pieceText(p.inboundPieces, '历史个数不完整') }}</small></td>
+            <td>{{ weightText(p.outbound, p.unit) }}<small v-if="warehouse.type === 'FISH_MAW'">{{ pieceText(p.outboundPieces, '历史个数不完整') }}</small></td><td>{{ weightText(p.inbound - p.outbound, p.unit) }}</td><td>{{ weightText(p.quantity, p.unit) }}<small v-if="warehouse.type === 'FISH_MAW'">{{ pieceText(p.pieceCount) }}</small></td>
             <td><button class="text-button" :aria-expanded="expanded === p.id" @click="expanded = expanded === p.id ? undefined : p.id">库位分布</button></td></tr>
           <tr v-if="expanded === p.id" class="distribution"><td colspan="6">
-            <div v-for="slot in slots.filter(s => s.productId === p.id)" :key="slot.id"><span class="code">{{ slot.code }}</span> {{ weightText(slot.quantity, p.unit) }}</div>
+            <div v-for="slot in slots.filter(s => s.productId === p.id)" :key="slot.id"><span class="code">{{ slot.code }}</span> {{ weightText(slot.quantity, p.unit) }}<span v-if="warehouse.type === 'FISH_MAW'"> · {{ pieceText(slot.pieceCount) }}</span></div>
             <span v-if="!slots.some(s => s.productId === p.id)" class="muted">暂无绑定库位。</span>
           </td></tr>
         </template></tbody>

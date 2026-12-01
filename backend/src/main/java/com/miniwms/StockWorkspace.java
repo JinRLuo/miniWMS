@@ -1,5 +1,7 @@
 package com.miniwms;
 
+import java.math.BigDecimal;
+
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
@@ -10,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 @Service
 class StockWorkspace {
-    record ProductChoice(long id, String sku, String name, boolean active, String variety, Integer headCount) {}
+    record ProductChoice(long id, String sku, String name, boolean active, String variety, BigDecimal headCount) {}
     record SlotChoice(long id, String code, boolean active) {}
     record OperatorChoice(long id, String displayName, boolean active) {}
     record Context(List<WarehouseDb.Slot> locations, List<ProductChoice> historyProducts,
@@ -34,7 +36,7 @@ class StockWorkspace {
                 FROM stock_movements m JOIN products p ON p.id=m.product_id
                 WHERE p.warehouse_id=?
                 """ + scope + " ORDER BY p.sku", (r,n) -> new ProductChoice(r.getLong("id"),r.getString("sku"),r.getString("name"),
-                r.getBoolean("active"),r.getString("variety"),r.getObject("head_count",Integer.class)),args);
+                r.getBoolean("active"),r.getString("variety"),Catalog.decimal(r.getBigDecimal("head_count"))),args);
         var slots = db.jdbc.query("""
                 SELECT DISTINCT s.id,s.code,s.active FROM stock_movements m
                 JOIN shelf_slots s ON s.id=m.slot_id JOIN shelves h ON h.id=s.shelf_id

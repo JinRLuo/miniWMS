@@ -1,7 +1,6 @@
 package com.miniwms;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -25,15 +24,11 @@ class WarehouseDb {
     record Slot(long id, long shelfId, String shelfCode, String code, int layerNo,
                 Long productId, String sku, String productName, String unit, String specification,
                 BigDecimal quantity, boolean active, boolean productActive, long warehouseId, int cellNo,
-                String variety, Integer headCount) {
-        public BigDecimal getEstimatedCount() {
-            return headCount == null ? null : quantity.multiply(BigDecimal.valueOf(headCount)).setScale(0, RoundingMode.HALF_UP);
-        }
-    }
+                String variety, BigDecimal headCount, Integer pieceCount) {}
 
     static final String SLOT_VIEW = """
         SELECT s.id, s.shelf_id, h.code AS shelf_code, s.code, s.layer_no, s.product_id,
-               p.sku, p.name AS product_name, p.unit, p.specification, i.quantity,
+               p.sku, p.name AS product_name, p.unit, p.specification, i.quantity, CASE WHEN p.head_count IS NULL THEN NULL ELSE i.piece_count END AS piece_count,
                s.active, p.active AS product_active, h.warehouse_id, s.cell_no, p.variety, p.head_count
         FROM shelf_slots s JOIN shelves h ON h.id=s.shelf_id JOIN inventory i ON i.slot_id=s.id
         LEFT JOIN products p ON p.id=s.product_id
@@ -44,7 +39,7 @@ class WarehouseDb {
             r.getInt("layer_no"), r.getObject("product_id", Long.class), r.getString("sku"),
             r.getString("product_name"), r.getString("unit"), r.getString("specification"),
             r.getBigDecimal("quantity"), r.getBoolean("active"), r.getBoolean("product_active"),
-            r.getLong("warehouse_id"), r.getInt("cell_no"), r.getString("variety"), r.getObject("head_count", Integer.class));
+            r.getLong("warehouse_id"), r.getInt("cell_no"), r.getString("variety"), Catalog.decimal(r.getBigDecimal("head_count")), r.getObject("piece_count", Integer.class));
 
     Timestamp now() {
         return Timestamp.from(Instant.now(clock));
@@ -72,19 +67,23 @@ class WarehouseDb {
     }
 
     List<Slot> slots(long warehouseId) {
-        return jdbc.query(SLOT_VIEW + " WHERE h.warehouse_id=? ORDER BY h.code, s.layer_no, s.cell_no", SLOT, warehouseId);
+        return jdbc.query(SLOT_VIEW + " WHERE h.warehouse_id=? AND s.deleted=FALSE ORDER BY h.code, s.layer_no, s.cell_no", SLOT, warehouseId);
     }
 
     Slot slot(long id) {
-        return one(SLOT_VIEW + " WHERE s.id=?", SLOT, "货架层不存在", id);
+        return one(SLOT_VIEW + " WHERE s.id=? AND s.deleted=FALSE", SLOT, "库位不存在或已删除", id);
+    }
+
+    Slot historicalSlot(long id) {
+        return one(SLOT_VIEW + " WHERE s.id=?", SLOT, "库位不存在", id);
     }
 
     Slot resolve(UUID token) {
-        return one(SLOT_VIEW + " WHERE s.qr_token=?", SLOT, "货架二维码无效", token.toString());
+        return one(SLOT_VIEW + " WHERE s.qr_token=? AND s.deleted=FALSE", SLOT, "货架二维码无效或格子已删除", token.toString());
     }
 
     Slot byCode(String code, long warehouseId) {
-        return one(SLOT_VIEW + " WHERE UPPER(s.code)=? AND h.warehouse_id=?", SLOT, "当前仓库没有此库位编号",
+        return one(SLOT_VIEW + " WHERE UPPER(s.code)=? AND h.warehouse_id=? AND s.deleted=FALSE", SLOT, "当前仓库没有此库位编号",
                 code.trim().toUpperCase(java.util.Locale.ROOT), warehouseId);
     }
 
@@ -100,7 +99,7 @@ class WarehouseDb {
     }
 
     void lockSlot(long id) {
-        one("SELECT id FROM shelf_slots WHERE id=? FOR UPDATE", (r, n) -> r.getLong(1), "货架层不存在", id);
+        one("SELECT id FROM shelf_slots WHERE id=? AND deleted=FALSE FOR UPDATE", (r, n) -> r.getLong(1), "库位不存在或已删除", id);
     }
 
     boolean lockProduct(long id) {

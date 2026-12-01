@@ -31,6 +31,14 @@ function quantityInput(raw, preference, fish = true, inputUnit = preference) {
   if (!valid) throw new Error(choice === 'JIN' ? '重量最多支持三位小数' : '重量最小精度为 0.5 克（0.0005 千克）')
   return decimal(base)
 }
+const pieceText = (value, unknown = '个数待盘点') => value == null ? unknown : value + ' 个'
+function pieceInput(raw) {
+  const value = String(raw).trim()
+  const pieces = Number(value)
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(pieces) || pieces <= 0 || pieces > 2147483647)
+    throw new Error('请填写实际个数，须为1至2147483647的整数')
+  return pieces
+}
 function requestId() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
     const r = Math.floor(Math.random() * 16)
@@ -74,13 +82,15 @@ function movement(row, preference, zone) {
   return Object.assign({}, row, { label: labels[row.type], time: dateTime(row.createdAt, zone),
     amount: (row.afterQty > row.beforeQty ? '+' : '−') + weightText(row.quantity, preference, row.unit),
     balance: weightText(row.beforeQty, preference, row.unit) + ' → ' + weightText(row.afterQty, preference, row.unit),
+    pieces: row.headCount == null ? '' : pieceText(row.pieceCount, '历史未记录个数'),
+    pieceBalance: row.headCount == null ? '' : pieceText(row.beforePieces, '未记录') + ' → ' + pieceText(row.afterPieces, '未记录'),
     inbound: row.afterQty > row.beforeQty })
 }
 function slotView(slot, preference) {
   return Object.assign({}, slot, {
     amount: weightText(slot.quantity, preference, slot.unit),
     label: slot.code + ' · ' + (slot.productName || '未绑定商品'),
-    estimate: Math.round(Number(slot.quantity) * Number(slot.headCount || 0) + 1e-8),
+    pieces: pieceText(slot.pieceCount),
   })
 }
-module.exports = { unitLabel, decimal, weight, weightParts, weightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView }
+module.exports = { pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView }

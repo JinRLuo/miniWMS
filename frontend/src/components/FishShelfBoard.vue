@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { ArrowDownLeft, ArrowUpRight, Boxes, ClipboardList, Pencil, Printer, QrCode, X } from 'lucide-vue-next'
-import { decimal, number, type Shelf, type Slot } from '../model'
+import { decimal, pieceText, type Shelf, type Slot } from '../model'
 import { useWeight } from '../weight'
 const { unitLabel, formatWeight, weightText, displayUnit } = useWeight()
 
@@ -9,7 +9,7 @@ const props = defineProps<{
   shelves: Shelf[]; slots: Slot[]; matchingSlots: Slot[]; filtering: boolean; admin: boolean
 }>()
 const emit = defineEmits<{
-  editShelf: [shelf: Shelf]; editSlot: [slot: Slot]; print: [slots: Slot[]]
+  editShelf: [shelf: Shelf]; editSlot: [slot: Slot]; count: [slot: Slot]; unbind: [slot: Slot]; delete: [slot: Slot]; print: [slots: Slot[]]
   history: [code: string]; stock: [slotId: number, mode: 'IN' | 'OUT']
 }>()
 const selectedId = ref<number>()
@@ -41,7 +41,7 @@ const shownSlots = computed(() => racks.value.flatMap(rack => rack.slots))
 const occupied = computed(() => shownSlots.value.filter(slot => slot.quantity > 0).length)
 const weight = computed(() => decimal(shownSlots.value.reduce((sum, slot) => sum + slot.quantity, 0)))
 const status = (slot: Slot) => !slot.active ? '已停用' : slot.quantity > 0 ? '有库存' : slot.productId ? '待入库' : '空格'
-const cellLabel = (slot: Slot) => [slot.code, slot.productName || '空格', slot.productId ? weightText(slot.quantity) : '', status(slot)].filter(Boolean).join('，')
+const cellLabel = (slot: Slot) => [slot.code, slot.productName || '空格', slot.productId ? weightText(slot.quantity) + '，' + pieceText(slot.pieceCount) : '', status(slot)].filter(Boolean).join('，')
 
 async function inspect(slot: Slot) {
   selectedId.value = slot.id
@@ -50,6 +50,14 @@ async function inspect(slot: Slot) {
 }
 function close() { drawer.value?.close() }
 function editSelected() { if (selected.value) { close(); emit('editSlot', selected.value) } }
+function slotAction(kind: 'unbind' | 'delete') {
+  if (selected.value) {
+    close()
+    if (kind === 'unbind') emit('unbind', selected.value)
+    else emit('delete', selected.value)
+  }
+}
+function countSelected() { if (selected.value) { close(); emit('count', selected.value) } }
 function printSelected() { if (selected.value) { close(); emit('print', [selected.value]) } }
 function historySelected() { if (selected.value) { close(); emit('history', selected.value.code) } }
 function stockSelected(mode: 'IN' | 'OUT') { if (selected.value) { close(); emit('stock', selected.value.id, mode) } }
@@ -108,13 +116,13 @@ function stockSelected(mode: 'IN' | 'OUT') { if (selected.value) { close(); emit
         <div class="rack-drawer-location"><span>{{ shelves.find(shelf => shelf.id === selected?.shelfId)?.name }} · 第{{ selected.layerNo }}层 · 第{{ selected.cellNo }}格</span><span class="badge" :class="!selected.active ? 'out' : selected.quantity > 0 ? 'in' : 'neutral'">{{ status(selected) }}</span></div>
         <template v-if="selected.productId">
           <h3 class="rack-drawer-product">{{ selected.productName }}</h3>
-          <div class="rack-drawer-stock"><strong>{{ formatWeight(selected.quantity) }}<small>{{ displayUnit('斤', selected.quantity) }}</small></strong><span>约 {{ number(selected.estimatedCount ?? 0) }} 个</span></div>
+          <div class="rack-drawer-stock"><strong>{{ formatWeight(selected.quantity) }}<small>{{ displayUnit('斤', selected.quantity) }}</small></strong><span>{{ pieceText(selected.pieceCount) }}</span></div>
           <dl class="detail-list"><div><dt>品种</dt><dd>{{ selected.variety }}</dd></div><div><dt>头数</dt><dd>{{ selected.headCount }} 个 / 斤</dd></div><div><dt>规格编号</dt><dd>{{ selected.sku }}</dd></div></dl>
-          <p class="muted rack-drawer-note">个数按重量估算，出入库以实际重量为准。</p>
+          <p class="muted rack-drawer-note">重量和个数独立维护，出入库时均需填写。</p>
           <div class="rack-drawer-operations"><button class="primary" :disabled="!selected.active || !selected.productActive" @click="stockSelected('IN')"><ArrowDownLeft :size="17" />入库</button><button class="secondary" :disabled="!selected.active || selected.quantity <= 0" @click="stockSelected('OUT')"><ArrowUpRight :size="17" />出库</button></div>
         </template>
         <div v-else class="rack-drawer-vacant"><Boxes :size="30" /><h3>{{ selected.active ? '这个格子还没有绑定鱼胶' : '这个格子已停用' }}</h3><p>{{ admin ? '绑定品种和头数后，即可按' + unitLabel + '办理出入库。' : '请联系管理员绑定鱼胶规格。' }}</p><button v-if="admin" class="primary" @click="editSelected">{{ selected.active ? '绑定鱼胶规格' : '编辑格子' }}</button></div>
-        <div class="rack-drawer-links"><button class="secondary" @click="historySelected"><ClipboardList :size="16" />库存流水</button><button v-if="admin" class="secondary" @click="printSelected"><QrCode :size="16" />二维码标签</button><button v-if="admin && selected.productId" class="secondary" @click="editSelected"><Pencil :size="16" />编辑绑定</button></div>
+        <div class="rack-drawer-links"><button v-if="admin && selected.productId" class="secondary" @click="slotAction('unbind')">解绑商品</button><button v-if="admin && !selected.productId && selected.quantity === 0" class="secondary" @click="slotAction('delete')">删除空格</button><button v-if="admin && selected.productId" class="secondary" @click="countSelected">盘点个数</button><button class="secondary" @click="historySelected"><ClipboardList :size="16" />库存流水</button><button v-if="admin" class="secondary" @click="printSelected"><QrCode :size="16" />二维码标签</button><button v-if="admin && selected.productId" class="secondary" @click="editSelected"><Pencil :size="16" />查看绑定</button></div>
       </div>
     </template>
   </dialog>

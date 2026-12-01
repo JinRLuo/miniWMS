@@ -60,10 +60,11 @@ class Bootstrap implements ApplicationRunner {
         var cells = db.slots(2).stream().filter(s -> s.shelfId() == shelf.id()).toList();
         long[] products = {white.id(), yellow.id(), white50.id()};
         String[] weights = {"5", "2.75", "0.8"};
+        int[] pieces = {165, 55, 40};
         for (int i = 0; i < products.length; i++) {
             catalog.saveSlot(cells.get(i).id(), new Catalog.SlotForm(products[i], true), actor, 2);
             stock.adjust(actor, Stock.Type.IN, new Stock.Adjust(UUID.randomUUID(), cells.get(i).id(), products[i],
-                    new BigDecimal(weights[i]), null, "本地演示期初入库"), 2);
+                    new BigDecimal(weights[i]), null, "本地演示期初入库", pieces[i]), 2);
         }
     }
 

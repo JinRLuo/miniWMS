@@ -3,7 +3,6 @@ package com.miniwms;
 import jakarta.validation.constraints.*;
 import java.net.URI;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -16,18 +15,18 @@ import org.springframework.transaction.annotation.Transactional;
 class Catalog {
     record Product(long id, String sku, String name, String barcode, String category, String specification,
                    String unit, String imageUrl, BigDecimal warningLevel, boolean active, String note, BigDecimal quantity,
-                   long warehouseId, String variety, Integer headCount, boolean specificationLocked) {
-        public BigDecimal getEstimatedCount() {
-            return headCount == null ? null : quantity.multiply(BigDecimal.valueOf(headCount)).setScale(0, RoundingMode.HALF_UP);
-        }
-    }
+                   long warehouseId, String variety, BigDecimal headCount, boolean specificationLocked, Long pieceCount) {}
 
     record ProductForm(@NotBlank @Size(max=64) String sku, @NotBlank @Size(max=160) String name,
                        @Size(max=80) String barcode, @Size(max=80) String category,
                        @Size(max=100) String specification, @NotBlank @Size(max=16) String unit,
                        @Size(max=512) String imageUrl, @PositiveOrZero @Digits(integer=10, fraction=3) BigDecimal warningLevel,
                        @NotNull Boolean active, @Size(max=500) String note, @Positive Long warehouseId,
-                       @Size(max=100) String variety, @Positive @Max(100000) Integer headCount) {
+                       @Size(max=100) String variety, @Positive @DecimalMax("100000") @Digits(integer=6, fraction=3) BigDecimal headCount) {
+        ProductForm(String sku, String name, String barcode, String category, String specification, String unit,
+                    String imageUrl, BigDecimal warningLevel, Boolean active, String note, Long warehouseId, String variety, int headCount) {
+            this(sku, name, barcode, category, specification, unit, imageUrl, warningLevel, active, note, warehouseId, variety, BigDecimal.valueOf(headCount));
+        }
         ProductForm(String sku, String name, String barcode, String category, String specification, String unit,
                     String imageUrl, Integer warningLevel, Boolean active, String note) {
             this(sku, name, barcode, category, specification, unit, imageUrl,
@@ -38,22 +37,24 @@ class Catalog {
     record Shelf(long id, String code, String name, int layerCount, long warehouseId) {}
     record ShelfForm(@NotBlank @Pattern(regexp="[A-Za-z0-9]{1,32}") String code,
                      @NotBlank @Size(max=100) String name, @NotNull @Min(1) @Max(100) Integer layerCount,
-                     @Positive Long warehouseId, @Size(max=100) List<@NotNull @Min(1) @Max(100) Integer> cellCounts) {
+                     @Positive Long warehouseId, @Size(max=100) List<@NotNull @Min(0) @Max(100) Integer> cellCounts) {
         ShelfForm(String code, String name, Integer layerCount) { this(code, name, layerCount, 1L, null); }
     }
     record SlotForm(@Positive Long productId, @NotNull Boolean active) {}
 
     private static final String PRODUCT_VIEW = """
         SELECT p.*, COALESCE(t.quantity, 0) AS total,
+               CASE WHEN p.head_count IS NULL OR t.unknown_counts>0 THEN NULL ELSE COALESCE(t.piece_count,0) END AS total_pieces,
                EXISTS(SELECT 1 FROM stock_movements m WHERE m.product_id=p.id) AS specification_locked FROM products p
-        LEFT JOIN (SELECT s.product_id, SUM(i.quantity) AS quantity FROM shelf_slots s
+        LEFT JOIN (SELECT s.product_id, SUM(i.quantity) AS quantity, SUM(i.piece_count) AS piece_count,
+                          SUM(CASE WHEN i.piece_count IS NULL THEN 1 ELSE 0 END) AS unknown_counts FROM shelf_slots s
                    JOIN inventory i ON s.id=i.slot_id GROUP BY s.product_id) t ON t.product_id=p.id
         """;
     private static final RowMapper<Product> PRODUCT = (r, n) -> new Product(
             r.getLong("id"), r.getString("sku"), r.getString("name"), r.getString("barcode"),
             r.getString("category"), r.getString("specification"), r.getString("unit"), r.getString("image_url"),
             r.getBigDecimal("warning_level"), r.getBoolean("active"), r.getString("note"), r.getBigDecimal("total"),
-            r.getLong("warehouse_id"), r.getString("variety"), r.getObject("head_count", Integer.class), r.getBoolean("specification_locked"));
+            r.getLong("warehouse_id"), r.getString("variety"), decimal(r.getBigDecimal("head_count")), r.getBoolean("specification_locked"), r.getObject("total_pieces", Long.class));
     private static final RowMapper<Shelf> SHELF = (r, n) -> new Shelf(r.getLong("id"), r.getString("code"),
             r.getString("name"), r.getInt("layer_count"), r.getLong("warehouse_id"));
 
@@ -89,8 +90,9 @@ class Catalog {
         long warehouseId = Warehouses.id(form.warehouseId());
         boolean fish = warehouses.get(warehouseId).fish();
         String variety = fish ? optional(form.variety()) : null;
-        Integer heads = fish ? form.headCount() : null;
-        if (fish && (variety == null || heads == null || heads <= 0)) throw ApiError.bad("鱼胶需要填写品种和头数");
+        BigDecimal heads = fish ? decimal(form.headCount()) : null;
+        if (heads != null) validateHeads(heads);
+        if (fish && (variety == null || heads == null || heads.signum() <= 0)) throw ApiError.bad("鱼胶需要填写品种和头数");
         String unit = fish ? "斤" : form.unit().trim();
         if (!fish && form.warningLevel() != null && form.warningLevel().stripTrailingZeros().scale() > 0)
             throw ApiError.bad("货架仓库的预警值必须为整数");
@@ -111,10 +113,9 @@ class Catalog {
             db.lockProduct(id);
             Product current = db.one(PRODUCT_VIEW + " WHERE p.id=?", PRODUCT, "商品不存在", id);
             if (current.warehouseId() != warehouseId) throw ApiError.conflict("商品不属于当前仓库");
-            boolean coreChanged = !java.util.Objects.equals(current.variety(), variety)
-                    || !java.util.Objects.equals(current.headCount(), heads) || !current.unit().equals(unit);
+            boolean coreChanged = !java.util.Objects.equals(current.variety(), variety) || !current.unit().equals(unit);
             if (coreChanged && current.specificationLocked())
-                throw ApiError.conflict("已有库存流水的品种、头数和单位固定，请新建商品规格");
+                throw ApiError.conflict("已有库存流水的品种和单位固定，头数可直接修改");
             Object[] values = java.util.Arrays.copyOf(fields, fields.length + 1);
             values[fields.length] = id;
             db.jdbc.update("""
@@ -144,16 +145,31 @@ class Catalog {
             Shelf current = db.one("SELECT * FROM shelves WHERE id=? FOR UPDATE", SHELF, "货架不存在", id);
             if (current.warehouseId() != warehouseId) throw ApiError.conflict("货架不属于当前仓库");
             if (!current.code().equals(code)) throw ApiError.conflict("已建货架的编号固定");
-            if (layers < current.layerCount()) throw ApiError.conflict("可停用不再使用的库位");
+            var locations = db.jdbc.queryForList("SELECT id FROM shelf_slots WHERE shelf_id=? AND deleted=FALSE ORDER BY id", Long.class, id);
+            for (long slot : locations) db.lockSlot(slot);
+            if (layers < current.layerCount()) {
+                if (!fish) throw ApiError.conflict("可停用不再使用的库位");
+                var removed = db.jdbc.queryForList("SELECT id FROM shelf_slots WHERE shelf_id=? AND layer_no>? AND deleted=FALSE ORDER BY id", Long.class, id, layers);
+                for (long slot : removed) removeEmptySlot(slot, actor);
+            }
             db.jdbc.update("UPDATE shelves SET name=?,layer_count=? WHERE id=?", name, layers, id);
             shelfId = id;
         }
         for (int layer = 1; layer <= layers; layer++) {
             int desired = fish ? cells.get(layer - 1) : 1;
-            int existingCells = db.jdbc.queryForObject("SELECT COUNT(*) FROM shelf_slots WHERE shelf_id=? AND layer_no=?",
-                    Integer.class, shelfId, layer);
-            if (desired < existingCells) throw ApiError.conflict("已有格子不能删除，可停用不再使用的格子");
-            for (int cell = existingCells + 1; cell <= desired; cell++) {
+            var existing = db.jdbc.queryForList("SELECT id FROM shelf_slots WHERE shelf_id=? AND layer_no=? AND deleted=FALSE ORDER BY id", Long.class, shelfId, layer);
+            // Lock in stable order before deciding which empty cells may be removed.
+            for (long slot : existing) db.lockSlot(slot);
+            int excess = existing.size() - desired;
+            if (excess > 0) {
+                var empty = existing.stream().map(db::slot).filter(this::emptySlot)
+                        .sorted(java.util.Comparator.comparingInt(WarehouseDb.Slot::cellNo).reversed()).toList();
+                if (empty.size() < excess) throw ApiError.conflict("减少格子前请先解绑商品，只能删除未绑定且无库存的空格");
+                for (int i = 0; i < excess; i++) removeEmptySlot(empty.get(i).id(), actor);
+            }
+            int maximumCell = db.jdbc.queryForObject("SELECT COALESCE(MAX(cell_no),0) FROM shelf_slots WHERE shelf_id=? AND layer_no=?", Integer.class, shelfId, layer);
+            for (int added = existing.size(); added < desired; added++) {
+                int cell = ++maximumCell;
                 String slotCode = fish ? code + "-" + String.format(Locale.ROOT, "%02d-%02d", layer, cell) : code + "-" + layer;
                 long slot = db.insert("INSERT INTO shelf_slots(shelf_id,code,layer_no,cell_no,qr_token) VALUES(?,?,?,?,?)",
                         shelfId, slotCode, layer, cell, UUID.randomUUID().toString());
@@ -176,7 +192,12 @@ class Catalog {
         var current = db.slot(id);
         db.requireWarehouse(current, warehouseId);
         boolean bindingChanged = !java.util.Objects.equals(current.productId(), form.productId());
-        if (current.quantity().signum() > 0 && (bindingChanged || !form.active())) {
+        if (warehouses.get(warehouseId).fish()) {
+            if (!form.active()) throw ApiError.bad("鱼胶格子无需停用，请使用解绑商品或删除空格");
+            if (bindingChanged && current.productId() != null)
+                throw ApiError.conflict("请先解绑商品，剩余库存将自动全部出库，再绑定新规格");
+        }
+        if ((current.quantity().signum() > 0 || (current.pieceCount() != null && current.pieceCount() > 0)) && (bindingChanged || !form.active())) {
             throw ApiError.conflict("请先清空该库位的库存，再换绑或停用");
         }
         if (bindingChanged && form.productId() != null && !db.lockProduct(form.productId())) {
@@ -189,6 +210,42 @@ class Catalog {
         db.jdbc.update("UPDATE shelf_slots SET product_id=?, active=? WHERE id=?", form.productId(), form.active(), id);
         db.audit(actor, "SLOT_EDIT", id);
         return db.slot(id);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void deleteSlot(long id, long actor, long warehouseId) {
+        db.lockActor(actor);
+        var slot = db.historicalSlot(id);
+        db.requireWarehouse(slot, warehouseId);
+        if (!warehouses.get(warehouseId).fish()) throw ApiError.bad("仅鱼胶空格支持删除");
+        // Share the shelf lock with resizing, so additions/deletions have a consistent cell count.
+        db.one("SELECT id FROM shelves WHERE id=? FOR UPDATE", (r,n) -> r.getLong(1), "货架不存在", slot.shelfId());
+        if (Boolean.TRUE.equals(db.jdbc.queryForObject("SELECT deleted FROM shelf_slots WHERE id=?", Boolean.class, id))) return;
+        removeEmptySlot(id, actor);
+    }
+
+    private boolean emptySlot(WarehouseDb.Slot slot) {
+        return slot.productId() == null && slot.quantity().signum() == 0
+                && db.jdbc.queryForObject("SELECT COALESCE(piece_count,0) FROM inventory WHERE slot_id=?", Integer.class, slot.id()) == 0;
+    }
+
+    private void removeEmptySlot(long id, long actor) {
+        db.lockSlot(id);
+        var slot = db.slot(id);
+        if (!emptySlot(slot)) throw ApiError.conflict("只能删除未绑定且无库存的空格，请先解绑商品");
+        db.jdbc.update("UPDATE shelf_slots SET deleted=TRUE,active=FALSE WHERE id=?", id);
+        db.audit(actor, "SLOT_DELETE", id);
+    }
+
+    static BigDecimal decimal(BigDecimal value) {
+        if (value == null) return null;
+        BigDecimal normalized = value.stripTrailingZeros();
+        return normalized.scale() < 0 ? normalized.setScale(0) : normalized;
+    }
+
+    static void validateHeads(BigDecimal value) {
+        if (value.signum() <= 0 || value.compareTo(new BigDecimal("100000")) > 0 || value.stripTrailingZeros().scale() > 3)
+            throw ApiError.bad("头数须大于0且不超过100000，最多支持三位小数");
     }
 
     static String optional(String value) {

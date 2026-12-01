@@ -117,7 +117,7 @@ class FishReportFilterTest {
         mvc.perform(get("/api/reports/products").session(session).param("warehouseId","2").param("variety",variety).param("headCount","33"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[*].sku",containsInAnyOrder(first.product().sku(),duplicate.product().sku())));
-        var stats = reports.products(day,day,2,variety,33);
+        var stats = reports.products(day,day,2,variety,BigDecimal.valueOf(33));
         assertThat(stats.stream().map(Reports.ProductStats::inbound).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("7.5");
         assertThat(stats.stream().map(Reports.ProductStats::outbound).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("1.7");
         assertThat(stats.stream().map(Reports.ProductStats::quantity).reduce(BigDecimal.ZERO,BigDecimal::add)).isEqualByComparingTo("5.8");
@@ -141,8 +141,8 @@ class FishReportFilterTest {
     void filtersPreserveOperatorPermissionsPaginationAndInputValidation() throws Exception {
         String password="test-operator-password";
         var operator = accounts.save(null,new Accounts.Form("filter-"+UUID.randomUUID(),"筛选操作员",Accounts.Role.OPERATOR,true,password),admin);
-        stock.adjust(operator.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),first.source(),first.product().id(),new BigDecimal("0.1"),"OP-FILTER-IN",null),2);
-        stock.transfer(operator.id(),new Stock.Transfer(UUID.randomUUID(),first.source(),first.target(),first.product().id(),new BigDecimal("0.1"),null),2);
+        stock.adjust(operator.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),first.source(),first.product().id(),new BigDecimal("0.1"),"OP-FILTER-IN",null, 1),2);
+        stock.transfer(operator.id(),new Stock.Transfer(UUID.randomUUID(),first.source(),first.target(),first.product().id(),new BigDecimal("0.1"),null, 1),2);
         MockHttpSession own = login(operator.username(),password);
         mvc.perform(get("/api/stock/movements").session(own).param("warehouseId","2").param("variety",variety).param("headCount","33").param("mine","false"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(3));
@@ -152,13 +152,13 @@ class FishReportFilterTest {
         assertThat(csv).contains("OP-FILTER-IN").doesNotContain("ADMIN-FILTER-IN");
         assertThat(csv.lines().count()).isEqualTo(4);
         for (int i=0;i<35;i++) stock.adjust(operator.id(),Stock.Type.IN,
-                new Stock.Adjust(UUID.randomUUID(),first.source(),first.product().id(),new BigDecimal("0.001"),null,null),2);
+                new Stock.Adjust(UUID.randomUUID(),first.source(),first.product().id(),new BigDecimal("0.001"),null,null, 1),2);
         mvc.perform(get("/api/stock/movements").session(own).param("warehouseId","2").param("variety",variety).param("headCount","33"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(30)).andExpect(jsonPath("$.more").value(true));
         mvc.perform(get("/api/stock/movements").session(own).param("warehouseId","2").param("variety",variety).param("headCount","33").param("page","2"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(8)).andExpect(jsonPath("$.more").value(false));
         for (String endpoint : List.of("/stock/movements","/stock/transfers","/stock/movements.csv","/reports/trend","/reports/products")) {
-            for (String invalid : List.of("0","-1","100001","33.5"))
+            for (String invalid : List.of("0","-1","100001","33.0001"))
                 mvc.perform(get("/api"+endpoint).session(session).param("warehouseId","2").param("variety",variety).param("headCount",invalid))
                         .andExpect(status().isBadRequest());
             mvc.perform(get("/api"+endpoint).session(session).param("warehouseId","2").param("variety","x".repeat(101)))
@@ -172,9 +172,9 @@ class FishReportFilterTest {
         var slots=db.slots(2).stream().filter(slot->slot.shelfId()==shelf.id()).toList();
         long source=slots.get(0).id(),target=slots.get(1).id();
         catalog.saveSlot(source,new Catalog.SlotForm(product.id(),true),admin,2);
-        stock.adjust(admin,Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),source,product.id(),new BigDecimal(inbound),"ADMIN-FILTER-IN",null),2);
-        stock.adjust(admin,Stock.Type.OUT,new Stock.Adjust(UUID.randomUUID(),source,product.id(),new BigDecimal(outbound),null,null),2);
-        stock.transfer(admin,new Stock.Transfer(UUID.randomUUID(),source,target,product.id(),new BigDecimal(transfer),null),2);
+        stock.adjust(admin,Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),source,product.id(),new BigDecimal(inbound),"ADMIN-FILTER-IN",null, 100),2);
+        stock.adjust(admin,Stock.Type.OUT,new Stock.Adjust(UUID.randomUUID(),source,product.id(),new BigDecimal(outbound),null,null, 10),2);
+        stock.transfer(admin,new Stock.Transfer(UUID.randomUUID(),source,target,product.id(),new BigDecimal(transfer),null, 5),2);
         return new Fish(product,source,target);
     }
     private MockHttpSession login(String username,String password) throws Exception {

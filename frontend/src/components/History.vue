@@ -7,7 +7,7 @@ import AppSelect from './AppSelect.vue'
 import DateInput from './DateInput.vue'
 import { useWeight } from '../weight'
 import { showTransfers } from '../features'
-import { dateTime, weekRange, typeLabel, type Movement, type Page, type ProductChoice, type SlotChoice, type OperatorChoice, type Transfer, type Warehouse } from '../model'
+import { dateTime, pieceText, weekRange, typeLabel, type Movement, type Page, type ProductChoice, type SlotChoice, type OperatorChoice, type Transfer, type Warehouse } from '../model'
 
 const props = defineProps<{ zone: string; today: string; mobile: boolean; ownOnly: boolean; initialSlot: string; products: ProductChoice[]; slots: SlotChoice[]; operators: OperatorChoice[]; warehouse: Warehouse }>()
 const { weightText } = useWeight()
@@ -110,8 +110,8 @@ onMounted(load)
           <td role="cell" data-label="操作"><span :class="['badge', m.type.toLowerCase()]">{{ typeLabel[m.type] }}</span></td>
           <td role="cell" data-label="商品">{{ m.product }}<small class="code">{{ m.sku }}</small></td>
           <td role="cell" :data-label="slotLabel" class="code">{{ m.slot }}</td>
-          <td role="cell" data-label="数量">{{ m.afterQty > m.beforeQty ? '+' : '−' }}{{ weightText(m.quantity, m.unit) }}</td>
-          <td role="cell" data-label="库存变化">{{ weightText(m.beforeQty, m.unit) }} → {{ weightText(m.afterQty, m.unit) }}</td>
+          <td role="cell" data-label="数量">{{ m.afterQty > m.beforeQty ? '+' : '−' }}{{ weightText(m.quantity, m.unit) }}<small v-if="warehouse.type === 'FISH_MAW'">{{ pieceText(m.pieceCount, '历史未记录个数') }}</small></td>
+          <td role="cell" data-label="库存变化">{{ weightText(m.beforeQty, m.unit) }} → {{ weightText(m.afterQty, m.unit) }}<small v-if="warehouse.type === 'FISH_MAW'">{{ pieceText(m.beforePieces, '未记录') }} → {{ pieceText(m.afterPieces, '未记录') }}</small></td>
           <td role="cell" data-label="操作人 / 备注">{{ m.operator }}<small class="break">{{ m.note }}</small></td>
         </tr></tbody>
       </table>
@@ -122,7 +122,7 @@ onMounted(load)
           <td role="cell" data-label="商品">{{ m.product }}<small class="code">{{ m.sku }}</small></td>
           <td role="cell" data-label="来源" class="code">{{ m.source }}</td>
           <td role="cell" data-label="目标" class="code">{{ m.target }}</td>
-          <td role="cell" data-label="数量">{{ weightText(m.quantity, m.unit) }}</td>
+          <td role="cell" data-label="数量">{{ weightText(m.quantity, m.unit) }}<small v-if="warehouse.type === 'FISH_MAW'">{{ pieceText(m.pieceCount, '历史未记录个数') }}</small></td>
           <td role="cell" data-label="操作人 / 备注">{{ m.operator }}<small class="break">{{ m.note }}</small></td>
         </tr></tbody>
       </table>

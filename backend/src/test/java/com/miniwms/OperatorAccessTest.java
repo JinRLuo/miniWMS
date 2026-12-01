@@ -49,7 +49,7 @@ class OperatorAccessTest {
         mvc.perform(get("/api/stock/context").session(own).param("warehouseId","2"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.historyProducts").isEmpty()).andExpect(jsonPath("$.historySlots").isEmpty());
         for(String type:List.of("in","out")) {
-            var form=new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),new BigDecimal("0.125"),"OP-"+type,null);
+            var form=new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),new BigDecimal("0.125"),"OP-"+type,null, 1);
             mvc.perform(post("/api/stock/"+type).session(own).with(csrf()).param("warehouseId","2")
                     .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(form))).andExpect(status().isOk());
         }
@@ -73,9 +73,9 @@ class OperatorAccessTest {
         long admin=accounts.findByUsername("admin").id();
         var first=operator(admin);var second=operator(admin);var own=login(first.username(),PASSWORD);
         var f=fixture(admin);var other=fixture(admin);
-        stock.adjust(first.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"OWN-ACCESS",null),2);
-        stock.adjust(second.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"OTHER-SAME-PRODUCT",null),2);
-        stock.adjust(second.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),other.slot(),other.product(),1,"OTHER-ACCESS",null),2);
+        stock.adjust(first.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"OWN-ACCESS",null, 1),2);
+        stock.adjust(second.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"OTHER-SAME-PRODUCT",null, 1),2);
+        stock.adjust(second.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),other.slot(),other.product(),1,"OTHER-ACCESS",null, 1),2);
         mvc.perform(get("/api/stock/movements").session(own).param("warehouseId","2").param("mine","false"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(1))
                 .andExpect(jsonPath("$.rows[0].documentNo").value("OWN-ACCESS"));
@@ -100,7 +100,7 @@ class OperatorAccessTest {
         assertThat(context.get("historyProducts").get(0).get("id").asLong()).isEqualTo(f.product());
         assertThat(context.get("historySlots").size()).isEqualTo(1);
         for(int i=0;i<31;i++) stock.adjust(first.id(),Stock.Type.IN,
-                new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),new BigDecimal("0.001"),"OWN-PAGE-"+i,null),2);
+                new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),new BigDecimal("0.001"),"OWN-PAGE-"+i,null, 1),2);
         mvc.perform(get("/api/stock/movements").session(own).param("warehouseId","2").param("mine","false").param("page","2"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(2))
                 .andExpect(jsonPath("$.more").value(false));
@@ -117,8 +117,8 @@ class OperatorAccessTest {
         var first=operator(admin);var second=operator(admin);var unused=operator(admin);
         var administrator=login("admin","test-admin-password");var own=login(first.username(),PASSWORD);
         var f=fixture(admin);
-        stock.adjust(first.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"ACTOR-FIRST",null),2);
-        stock.adjust(second.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"ACTOR-SECOND",null),2);
+        stock.adjust(first.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"ACTOR-FIRST",null, 1),2);
+        stock.adjust(second.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),f.slot(),f.product(),1,"ACTOR-SECOND",null, 1),2);
         accounts.save(second.id(),new Accounts.Form(second.username(),second.displayName(),second.role(),false,null),admin);
         var context=json.readTree(mvc.perform(get("/api/stock/context").session(administrator).param("warehouseId","2"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());

@@ -18,15 +18,15 @@ class Reports {
 
     record Filters(LocalDate from, LocalDate to, String product, String shelf, Stock.Type type, String operator,
                    String document, Boolean mine, String source, String target,
-                   Long productId, Long slotId, Long sourceSlotId, Long targetSlotId, Long warehouseId, String variety, Integer headCount,
+                   Long productId, Long slotId, Long sourceSlotId, Long targetSlotId, Long warehouseId, String variety, BigDecimal headCount,
                    Long operatorId) {}
     record Movement(long id, long createdAt, Stock.Type type, String documentNo, String sku, String product,
-                    String slot, BigDecimal quantity, BigDecimal beforeQty, BigDecimal afterQty, String operator, String note, String unit, Integer headCount) {}
+                    String slot, BigDecimal quantity, BigDecimal beforeQty, BigDecimal afterQty, String operator, String note, String unit, BigDecimal headCount, Integer pieceCount, Integer beforePieces, Integer afterPieces) {}
     record Transfer(long id, long createdAt, String transferNo, String sku, String product, String source,
-                    String target, BigDecimal quantity, String operator, String note, String unit) {}
+                    String target, BigDecimal quantity, String operator, String note, String unit, Integer pieceCount) {}
     record Page<T>(List<T> rows, boolean more) {}
     record Trend(LocalDate date, BigDecimal inbound, BigDecimal outbound) {}
-    record ProductStats(long id, String sku, String name, String unit, BigDecimal inbound, BigDecimal outbound, BigDecimal quantity) {}
+    record ProductStats(long id, String sku, String name, String unit, BigDecimal inbound, BigDecimal outbound, BigDecimal quantity, Long inboundPieces, Long outboundPieces, Long pieceCount) {}
     record UnitTotal(String unit, BigDecimal quantity, BigDecimal inbound, BigDecimal outbound) {}
     record Summary(long products, long occupiedSlots, long slots, long lowStock, List<UnitTotal> units,
                    String zone, LocalDate today) {}
@@ -49,7 +49,8 @@ class Reports {
     private static final RowMapper<Movement> MOVEMENT = (r, n) -> new Movement(r.getLong("id"), r.getLong("created_at"),
             Stock.Type.valueOf(r.getString("type")), r.getString("document_no"), r.getString("sku"), r.getString("name"),
             r.getString("code"), r.getBigDecimal("quantity"), r.getBigDecimal("before_qty"), r.getBigDecimal("after_qty"),
-            r.getString("display_name"), r.getString("note"), r.getString("unit"), r.getObject("head_count", Integer.class));
+            r.getString("display_name"), r.getString("note"), r.getString("unit"), Catalog.decimal(r.getBigDecimal("head_count")), r.getObject("piece_count", Integer.class),
+            r.getObject("before_pieces", Integer.class), r.getObject("after_pieces", Integer.class));
 
     private final WarehouseDb db;
     private final Warehouses warehouses;
@@ -106,7 +107,7 @@ class Reports {
             """ + TRANSFERS + query.sql() + " ORDER BY t.created_at DESC,t.id DESC",
                 (r, n) -> new Transfer(r.getLong("id"), r.getLong("created_at"), r.getString("transfer_no"),
                         r.getString("sku"), r.getString("name"), r.getString("source"), r.getString("target"),
-                        r.getBigDecimal("quantity"), r.getString("display_name"), r.getString("note"), r.getString("unit")),
+                        r.getBigDecimal("quantity"), r.getString("display_name"), r.getString("note"), r.getString("unit"), r.getObject("piece_count", Integer.class)),
                 query.args(), page);
     }
 
@@ -116,7 +117,7 @@ class Reports {
 
     void export(Query query, Writer writer, UserPreferences.WeightUnit weightUnit) throws IOException {
         writer.write("\uFEFF");
-        csv(writer, "时间", "操作", "单据", "SKU", "商品", "库位", "数量", "变动前", "变动后", "操作人", "备注", "单位", "头数");
+        csv(writer, "时间", "操作", "单据", "SKU", "商品", "库位", "数量", "变动前", "变动后", "操作人", "备注", "单位", "头数", "个数", "变动前个数", "变动后个数");
         db.jdbc.query(MOVEMENT_COLUMNS + MOVEMENTS + query.sql() + " ORDER BY m.created_at DESC,m.id DESC",
                 (ResultSet row) -> {
                     var m = MOVEMENT.mapRow(row, row.getRow());
@@ -132,7 +133,9 @@ class Reports {
                                 },
                                 m.documentNo(), m.sku(), m.product(), m.slot(), scale.display(m.quantity()).stripTrailingZeros().toPlainString(),
                                 scale.display(m.beforeQty()).stripTrailingZeros().toPlainString(),
-                                scale.display(m.afterQty()).stripTrailingZeros().toPlainString(), m.operator(), m.note(), scale.unit(), m.headCount() == null ? "" : m.headCount().toString());
+                                scale.display(m.afterQty()).stripTrailingZeros().toPlainString(), m.operator(), m.note(), scale.unit(), m.headCount() == null ? "" : m.headCount().toPlainString(),
+                                m.pieceCount() == null ? "" : m.pieceCount().toString(),
+                                m.beforePieces() == null ? "" : m.beforePieces().toString(), m.afterPieces() == null ? "" : m.afterPieces().toString());
                     } catch (IOException ex) {
                         throw new UncheckedIOException(ex);
                     }
@@ -150,7 +153,7 @@ class Reports {
     }
 
     List<Trend> trend(LocalDate from, LocalDate to, Period period, long warehouseId, String unit,
-                      String variety, Integer headCount) {
+                      String variety, BigDecimal headCount) {
         warehouses.get(warehouseId);
         var dates = dates(from, to);
         Map<LocalDate, BigDecimal[]> buckets = new LinkedHashMap<>();
@@ -183,7 +186,7 @@ class Reports {
         return products(from, to, warehouseId, null, null);
     }
 
-    List<ProductStats> products(LocalDate from, LocalDate to, long warehouseId, String variety, Integer headCount) {
+    List<ProductStats> products(LocalDate from, LocalDate to, long warehouseId, String variety, BigDecimal headCount) {
         warehouses.get(warehouseId);
         var dates = dates(from, to);
         StringBuilder conditions = new StringBuilder(" WHERE p.warehouse_id=?");
@@ -191,17 +194,26 @@ class Reports {
         fishFilters(conditions, args, variety, headCount);
         return db.jdbc.query("""
             SELECT p.id, p.sku, p.name, p.unit, COALESCE(m.inbound,0) AS inbound, COALESCE(m.outbound,0) AS outbound,
-                   COALESCE(i.quantity,0) AS quantity
+                   COALESCE(i.quantity,0) AS quantity,
+                   CASE WHEN p.head_count IS NULL OR m.inbound_unknown>0 THEN NULL ELSE COALESCE(m.inbound_pieces,0) END AS inbound_pieces,
+                   CASE WHEN p.head_count IS NULL OR m.outbound_unknown>0 THEN NULL ELSE COALESCE(m.outbound_pieces,0) END AS outbound_pieces,
+                   CASE WHEN p.head_count IS NULL OR i.unknown_counts>0 THEN NULL ELSE COALESCE(i.piece_count,0) END AS piece_count
             FROM products p
             LEFT JOIN (SELECT product_id,
                    SUM(CASE WHEN type='IN' THEN quantity ELSE 0 END) AS inbound,
-                   SUM(CASE WHEN type='OUT' THEN quantity ELSE 0 END) AS outbound
+                   SUM(CASE WHEN type='OUT' THEN quantity ELSE 0 END) AS outbound,
+                   SUM(CASE WHEN type='IN' THEN piece_count ELSE 0 END) AS inbound_pieces,
+                   SUM(CASE WHEN type='OUT' THEN piece_count ELSE 0 END) AS outbound_pieces,
+                   SUM(CASE WHEN type='IN' AND piece_count IS NULL THEN 1 ELSE 0 END) AS inbound_unknown,
+                   SUM(CASE WHEN type='OUT' AND piece_count IS NULL THEN 1 ELSE 0 END) AS outbound_unknown
                    FROM stock_movements WHERE created_at>=? AND created_at<? AND type IN ('IN','OUT')
                    GROUP BY product_id) m ON m.product_id=p.id
-            LEFT JOIN (SELECT s.product_id,SUM(i.quantity) AS quantity FROM inventory i JOIN shelf_slots s ON s.id=i.slot_id
+            LEFT JOIN (SELECT s.product_id,SUM(i.quantity) AS quantity, SUM(i.piece_count) AS piece_count,
+                          SUM(CASE WHEN i.piece_count IS NULL THEN 1 ELSE 0 END) AS unknown_counts FROM inventory i JOIN shelf_slots s ON s.id=i.slot_id
                    GROUP BY s.product_id) i ON i.product_id=p.id
             """ + conditions + " ORDER BY outbound DESC,p.sku", (r, n) -> new ProductStats(r.getLong("id"), r.getString("sku"), r.getString("name"), r.getString("unit"),
-                r.getBigDecimal("inbound"), r.getBigDecimal("outbound"), r.getBigDecimal("quantity")), args.toArray());
+                r.getBigDecimal("inbound"), r.getBigDecimal("outbound"), r.getBigDecimal("quantity"),
+                r.getObject("inbound_pieces", Long.class), r.getObject("outbound_pieces", Long.class), r.getObject("piece_count", Long.class)), args.toArray());
     }
 
     private Query conditions(Filters f, Accounts.Principal actor, boolean transfer) {
@@ -248,14 +260,14 @@ class Reports {
         return new Page<>(rows.subList(0, Math.min(rows.size(), 30)), rows.size() > 30);
     }
 
-    private void fishFilters(StringBuilder sql, List<Object> args, String variety, Integer headCount) {
+    private void fishFilters(StringBuilder sql, List<Object> args, String variety, BigDecimal headCount) {
         String value = Catalog.optional(variety);
         if (value != null) {
             if (value.length() > 100) throw ApiError.bad("品种筛选不能超过100个字符");
             add(sql, args, "p.variety=?", value);
         }
         if (headCount != null) {
-            if (headCount < 1 || headCount > 100000) throw ApiError.bad("头数须为1至100000的整数");
+            Catalog.validateHeads(headCount);
             add(sql, args, "p.head_count=?", headCount);
         }
     }

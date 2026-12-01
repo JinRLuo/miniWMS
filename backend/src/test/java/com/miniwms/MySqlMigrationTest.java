@@ -48,6 +48,29 @@ class MySqlMigrationTest {
     }
 
     @Test
+    void decimalHeadsAndUnknownPhysicalCountsSurviveTheUpgrade() throws Exception {
+        Flyway.configure().dataSource(url, user, password).target("7").load().migrate();
+        try (var c = DriverManager.getConnection(url, user, password); var s = c.createStatement()) {
+            s.execute("INSERT INTO products(id,sku,name,unit,warehouse_id,variety,head_count) VALUES(2,'FISH','白花33头','斤',2,'白花',33)");
+            s.execute("INSERT INTO shelves(id,code,name,layer_count,warehouse_id) VALUES(2,'FISH','鱼胶',1,2)");
+            s.execute("INSERT INTO shelf_slots(id,shelf_id,code,layer_no,cell_no,product_id,qr_token) VALUES(2,2,'FISH-01-01',1,1,2,'fish-qr')");
+            s.execute("INSERT INTO inventory(slot_id,quantity) VALUES(2,5.125)");
+        }
+        flyway().migrate();
+        try (var c = DriverManager.getConnection(url, user, password); var s = c.createStatement()) {
+            try (var row = s.executeQuery("SELECT quantity,piece_count FROM inventory WHERE slot_id=2")) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getBigDecimal(1)).isEqualByComparingTo("5.125");
+                assertThat(row.getObject(2)).isNull();
+            }
+            s.execute("UPDATE products SET head_count=33.125 WHERE id=2");
+            try (var row = s.executeQuery("SELECT head_count FROM products WHERE id=2")) {
+                assertThat(row.next()).isTrue(); assertThat(row.getBigDecimal(1)).isEqualByComparingTo("33.125");
+            }
+        }
+    }
+
+    @Test
     void repairAndResumeAfterThePreviousIndexFailurePreservesData() throws Exception {
         try (var c = DriverManager.getConnection(url, user, password); var s = c.createStatement()) {
             // Reproduce the non-transactional prefix already committed on production.

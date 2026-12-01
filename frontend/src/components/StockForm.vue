@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, PackageCheck } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
-import { includes, number, requestId, decimal, estimate, type Product, type Slot, type StockResult, type Warehouse } from '../model'
+import { includes, requestId, decimal, pieceText, type Product, type Slot, type StockResult, type Warehouse } from '../model'
 import AppSelect from './AppSelect.vue'
 import WeightInput from './WeightInput.vue'
 import { useWeight } from '../weight'
@@ -25,6 +25,7 @@ const { preference, weightText } = useWeight()
 const slotLabel = computed(() => fish.value ? '格子' : '货架层')
 const target = ref<number | ''>('')
 const quantity = ref<number | ''>('')
+const pieceCount = ref<number | ''>('')
 const note = ref('')
 const sourceSearch = ref('')
 const targetSearch = ref('')
@@ -56,6 +57,7 @@ const maximum = computed(() => {
   return 2147483647 - from.value.quantity
 })
 const remaining = computed(() => from.value ? decimal(from.value.quantity + qty.value * (mode.value === 'IN' ? 1 : -1)) : 0)
+const remainingPieces = computed(() => (from.value?.pieceCount ?? 0) + Number(pieceCount.value || 0) * (mode.value === 'IN' ? 1 : -1))
 const validation = computed(() => {
   if (!from.value) return ''
   if (qty.value > 0 && (fish.value ? Math.abs(qty.value * 1000 - Math.round(qty.value * 1000)) > 1e-7 : !Number.isInteger(qty.value))) return fish.value ? preference.value === 'GRAM' ? '重量最小精度为 0.5g（0.0005kg）' : '重量最小精度为 0.001 斤' : '操作数量必须为整数'
@@ -68,16 +70,27 @@ const validation = computed(() => {
     if (to.value.productId !== null && to.value.productId !== from.value.productId) return '目标已绑定其他商品'
     if (to.value.productId === null && !from.value.productActive) return '停用商品不能绑定到空货架层'
   }
+  if (fish.value) {
+    if (from.value.pieceCount == null) return '个数待盘点，请先联系管理员录入实际个数'
+    if (pieceCount.value !== '' && (!Number.isInteger(pieceCount.value) || pieceCount.value <= 0 || pieceCount.value > 2147483647)) return '操作个数须为1至2147483647的整数'
+    if (isTransfer.value && to.value?.productId && to.value.pieceCount == null) return '目标格子个数待盘点'
+    if (pieceCount.value !== '') {
+      if (remainingPieces.value < 0) return '出库个数不能超过当前个数库存'
+      if (remainingPieces.value > 2147483647) return '入库后个数超出允许范围'
+      if (qty.value > 0 && ((remaining.value === 0) !== (remainingPieces.value === 0))) return '重量和个数须同时清零或同时有结余'
+      if (isTransfer.value && to.value && (to.value.pieceCount ?? 0) + pieceCount.value > 2147483647) return '目标格子个数超出允许范围'
+    }
+  }
   if (maximum.value === 0) return '当前库位没有可用操作数量'
   if (qty.value > maximum.value) return '可操作数量最多为 ' + weightText(maximum.value, from.value.unit)
   return ''
 })
-const canSubmit = computed(() => from.value && qty.value > 0 && !validation.value && (!isTransfer.value || to.value))
+const canSubmit = computed(() => from.value && qty.value > 0 && (!fish.value || (pieceCount.value !== '' && pieceCount.value > 0)) && !validation.value && (!isTransfer.value || to.value))
 const total = computed(() => props.products.find(p => p.id === from.value?.productId)?.quantity)
 
 function operations(next: 'IN' | 'OUT' | 'TRANSFER') {
   if (next === 'TRANSFER' && !showTransfers) return
-  if (mode.value !== next) quantity.value = ''
+  if (mode.value !== next) { quantity.value = ''; pieceCount.value = '' }
   mode.value = next
   error.value = ''
   result.value = undefined
@@ -122,7 +135,7 @@ async function submit() {
   result.value = undefined
   error.value = ''
   const path = '/stock/' + mode.value.toLowerCase()
-  const common = { requestId: requestId(), productId: from.value.productId, quantity: qty.value, note: note.value.trim() }
+  const common = { requestId: requestId(), productId: from.value.productId, quantity: qty.value, ...(fish.value ? { pieceCount: Number(pieceCount.value) } : {}), note: note.value.trim() }
   const body = isTransfer.value
     ? { ...common, sourceSlotId: from.value.id, targetSlotId: to.value?.id }
     : { ...common, slotId: from.value.id }
@@ -140,6 +153,7 @@ async function send() {
     pending.value = undefined
     note.value = ''
     quantity.value = ''
+    pieceCount.value = ''
     emit('changed')
   } catch (e) {
     if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
@@ -187,27 +201,29 @@ async function send() {
           </div>
           <div v-if="fish && from?.productId" class="fish-stock-info">
             <strong>{{ from.variety }} · {{ from.headCount }}头</strong>
-            <span>当前 {{ weightText(from.quantity) }} · 约{{ number(from.estimatedCount ?? 0) }}个</span>
-            <small>个数按重量估算，出入库以实际重量为准。头数表示每斤个数。</small>
+            <span>当前 {{ weightText(from.quantity) }} · {{ pieceText(from.pieceCount) }}</span>
+            <small>重量和个数均按实际填写，头数仅表示规格。</small>
           </div>
           <div class="field"><label for="stock-quantity">{{ fish ? '操作重量' : '操作数量' }}</label>
             <WeightInput v-if="fish" id="stock-quantity" v-model="quantity" label="操作重量" :max="maximum" required placeholder="请输入操作重量" />
             <input v-else id="stock-quantity" v-model.number="quantity" type="number" inputmode="numeric" placeholder="请输入操作数量" min="1" step="1" :max="maximum" required>
           </div>
+          <label v-if="fish" class="field">操作个数（个）<input v-model.number="pieceCount" type="number" inputmode="numeric" min="1" max="2147483647" step="1" required placeholder="请输入实际个数"></label>
           <label class="field">备注（选填）<textarea v-model="note" maxlength="500" rows="2" placeholder="填写操作说明"></textarea></label>
         </fieldset>
         <div v-if="mobile && from && canSubmit && !result" class="mobile-stock-preview" aria-live="polite">
           <strong>预计库存</strong>
           <span>{{ from.code }} · {{ weightText(from.quantity, from.unit) }} → {{ weightText(remaining, from.unit) }}</span>
           <span v-if="isTransfer && to">{{ to.code }} · {{ weightText(to.quantity, from.unit) }} → {{ weightText(decimal(to.quantity + qty), from.unit) }}</span>
-          <span v-if="fish && canSubmit">预计约{{ number(estimate(remaining, from.headCount) ?? 0) }}个</span>
+          <span v-if="fish && canSubmit">操作后 {{ pieceText(remainingPieces) }}</span>
+          <span v-if="fish && isTransfer && to">目标操作后 {{ pieceText((to.pieceCount ?? 0) + Number(pieceCount)) }}</span>
           <span v-if="isTransfer && total !== undefined">商品总库存 · {{ weightText(total, from.unit) }}</span>
         </div>
         <p v-if="error || validation" class="error" role="alert">{{ error || validation }}</p>
         <div v-if="result" class="success" role="status">
           <Check :size="19" /><div><strong>操作成功</strong><small class="break">{{ result.documentNo }}</small>
           <span v-for="change in result.changes" :key="change.slotId" class="result-change">
-            {{ slots.find(slot => slot.id === change.slotId)?.code }} {{ weightText(change.beforeQty, from?.unit) }} → {{ weightText(change.afterQty, from?.unit) }}
+            {{ slots.find(slot => slot.id === change.slotId)?.code }} {{ weightText(change.beforeQty, from?.unit) }} → {{ weightText(change.afterQty, from?.unit) }}<small v-if="fish">{{ pieceText(change.beforePieces) }} → {{ pieceText(change.afterPieces) }}</small>
           </span></div>
         </div>
         <button v-if="pending" type="button" class="primary" :disabled="busy" @click="send">{{ busy ? '正在提交…' : '重试并确认结果' }}</button>
@@ -224,11 +240,11 @@ async function send() {
         <h3>{{ from.productName || '未绑定商品' }}</h3>
         <p class="muted">{{ [from.sku, from.specification].filter(Boolean).join(' · ') }}</p>
         <dl class="detail-list">
-          <div><dt>{{ from.code }} 当前库存</dt><dd>{{ weightText(from.quantity, from.unit) }}</dd></div>
+          <div><dt>{{ from.code }} 当前库存</dt><dd>{{ weightText(from.quantity, from.unit) }}<small v-if="fish">{{ pieceText(from.pieceCount) }}</small></dd></div>
           <div v-if="canSubmit"><dt>{{ from.code }} 预计库存</dt><dd>{{ weightText(remaining, from.unit) }}</dd></div>
           <div v-if="isTransfer && to"><dt>{{ to.code }} 当前库存</dt><dd>{{ weightText(to.quantity, from.unit) }}</dd></div>
           <div v-if="isTransfer && to && canSubmit"><dt>{{ to.code }} 预计库存</dt><dd>{{ weightText(decimal(to.quantity + qty), from.unit) }}</dd></div>
-          <div v-if="fish && canSubmit"><dt>预计估算个数</dt><dd>约{{ number(estimate(remaining, from.headCount) ?? 0) }}个</dd></div>
+          <div v-if="fish && canSubmit"><dt>操作后个数</dt><dd>{{ pieceText(remainingPieces) }}</dd></div>
           <div v-if="total !== undefined"><dt>商品总库存</dt><dd>{{ weightText(total, from.unit) }}</dd></div>
         </dl>
       </template>

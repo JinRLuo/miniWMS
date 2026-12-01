@@ -20,28 +20,48 @@ class Stock {
 
     record Adjust(@NotNull UUID requestId, @NotNull @Positive Long slotId, @NotNull @Positive Long productId,
                   @NotNull @Positive @Digits(integer=10, fraction=3) BigDecimal quantity, @Size(max=80) String documentNo,
-                  @Size(max=500) String note) {
+                  @Size(max=500) String note,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Positive Integer pieceCount) {
         Adjust(UUID requestId, Long slotId, Long productId, int quantity, String documentNo, String note) {
-            this(requestId, slotId, productId, BigDecimal.valueOf(quantity), documentNo, note);
+            this(requestId, slotId, productId, BigDecimal.valueOf(quantity), documentNo, note, null);
+        }
+        Adjust(UUID requestId, Long slotId, Long productId, BigDecimal quantity, String documentNo, String note) {
+            this(requestId, slotId, productId, quantity, documentNo, note, null);
+        }
+        Adjust(UUID requestId, Long slotId, Long productId, int quantity, String documentNo, String note, Integer pieceCount) {
+            this(requestId, slotId, productId, BigDecimal.valueOf(quantity), documentNo, note, pieceCount);
         }
         public Adjust { if (quantity != null) quantity = quantity.stripTrailingZeros(); }
     }
 
     record Transfer(@NotNull UUID requestId, @NotNull @Positive Long sourceSlotId,
                     @NotNull @Positive Long targetSlotId, @NotNull @Positive Long productId,
-                    @NotNull @Positive @Digits(integer=10, fraction=3) BigDecimal quantity, @Size(max=500) String note) {
+                    @NotNull @Positive @Digits(integer=10, fraction=3) BigDecimal quantity, @Size(max=500) String note,
+                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) @Positive Integer pieceCount) {
         Transfer(UUID requestId, Long sourceSlotId, Long targetSlotId, Long productId, int quantity, String note) {
-            this(requestId, sourceSlotId, targetSlotId, productId, BigDecimal.valueOf(quantity), note);
+            this(requestId, sourceSlotId, targetSlotId, productId, BigDecimal.valueOf(quantity), note, null);
+        }
+        Transfer(UUID requestId, Long sourceSlotId, Long targetSlotId, Long productId, BigDecimal quantity, String note) {
+            this(requestId, sourceSlotId, targetSlotId, productId, quantity, note, null);
         }
         public Transfer { if (quantity != null) quantity = quantity.stripTrailingZeros(); }
     }
 
-    record Change(long slotId, Type type, BigDecimal beforeQty, BigDecimal afterQty) {}
+    record CountForm(@NotNull @Positive Long productId, @NotNull @PositiveOrZero Integer pieceCount,
+                     @NotNull @PositiveOrZero @Digits(integer=10, fraction=3) BigDecimal expectedQuantity,
+                     @PositiveOrZero Integer expectedPieceCount, @NotBlank @Size(max=500) String note) {}
+    record Unbind(@NotNull UUID requestId, @NotNull @Positive Long productId,
+                  @NotNull @PositiveOrZero @Digits(integer=10, fraction=3) BigDecimal expectedQuantity,
+                  @PositiveOrZero Integer expectedPieceCount, @Positive Integer pieceCount, @Size(max=450) String note) {
+        public Unbind { if (expectedQuantity != null) expectedQuantity = expectedQuantity.stripTrailingZeros(); }
+    }
+    record Change(long slotId, Type type, BigDecimal beforeQty, BigDecimal afterQty, Integer beforePieces, Integer afterPieces) {}
     record Result(String documentNo, List<Change> changes) {}
     private record Request(long id, String fingerprint) {}
 
     private static final RowMapper<Change> CHANGE = (r, n) -> new Change(
-            r.getLong("slot_id"), Type.valueOf(r.getString("type")), r.getBigDecimal("before_qty"), r.getBigDecimal("after_qty"));
+            r.getLong("slot_id"), Type.valueOf(r.getString("type")), r.getBigDecimal("before_qty"), r.getBigDecimal("after_qty"),
+            r.getObject("before_pieces", Integer.class), r.getObject("after_pieces", Integer.class));
 
     private final WarehouseDb db;
 
@@ -61,7 +81,7 @@ class Stock {
         var request = begin(actor, form.requestId(), fingerprint(type, form));
         Result previous = previous(request.id());
         if (previous != null) {
-            db.requireWarehouse(db.slot(form.slotId()), warehouseId);
+            db.requireWarehouse(db.historicalSlot(form.slotId()), warehouseId);
             return previous;
         }
 
@@ -70,12 +90,15 @@ class Stock {
         db.requireWarehouse(slot, warehouseId);
         validateQuantity(form.quantity(), slot);
         checkSource(slot, form.productId());
+        validatePieces(form.pieceCount(), slot);
         boolean productActive = db.lockProduct(form.productId());
         if (type == Type.IN && !productActive) throw ApiError.conflict("商品已停用，无法入库");
         BigDecimal after = type == Type.IN ? add(slot.quantity(), form.quantity()) : deduct(slot.quantity(), form.quantity());
         String documentNo = Catalog.optional(form.documentNo());
         if (documentNo == null) documentNo = type + "-" + UUID.randomUUID();
-        var change = new Change(slot.id(), type, slot.quantity(), after);
+        Integer afterPieces = slot.headCount() == null ? null : changePieces(slot.pieceCount(), form.pieceCount(), type == Type.IN);
+        validateBalance(after, afterPieces);
+        var change = new Change(slot.id(), type, slot.quantity(), after, slot.pieceCount(), afterPieces);
         write(request.id(), null, form.productId(), actor, documentNo, form.note(), change, db.now().getTime());
         return new Result(documentNo, List.of(change));
     }
@@ -88,8 +111,8 @@ class Stock {
         var request = begin(actor, form.requestId(), fingerprint("TRANSFER", form));
         Result previous = previous(request.id());
         if (previous != null) {
-            db.requireWarehouse(db.slot(form.sourceSlotId()), warehouseId);
-            db.requireWarehouse(db.slot(form.targetSlotId()), warehouseId);
+            db.requireWarehouse(db.historicalSlot(form.sourceSlotId()), warehouseId);
+            db.requireWarehouse(db.historicalSlot(form.targetSlotId()), warehouseId);
             return previous;
         }
         if (form.sourceSlotId().equals(form.targetSlotId())) throw ApiError.bad("请选择不同的来源和目标库位");
@@ -102,6 +125,7 @@ class Stock {
         db.requireWarehouse(target, warehouseId);
         validateQuantity(form.quantity(), source);
         checkSource(source, form.productId());
+        validatePieces(form.pieceCount(), source);
         if (!target.active()) throw ApiError.conflict("目标库位已停用");
         if (target.productId() != null && !target.productId().equals(form.productId())) {
             throw ApiError.conflict("目标库位已绑定其他商品");
@@ -111,6 +135,12 @@ class Stock {
 
         BigDecimal sourceAfter = deduct(source.quantity(), form.quantity());
         BigDecimal targetAfter = add(target.quantity(), form.quantity());
+        Integer sourcePieces = source.headCount() == null ? null : changePieces(source.pieceCount(), form.pieceCount(), false);
+        Integer targetBeforePieces = source.headCount() == null ? null : target.productId() == null ? Integer.valueOf(0) : target.pieceCount();
+        if (source.headCount() != null && targetBeforePieces == null) throw ApiError.conflict("目标格子个数待盘点，请先由管理员盘点实际个数");
+        Integer targetPieces = source.headCount() == null ? null : changePieces(targetBeforePieces, form.pieceCount(), true);
+        validateBalance(sourceAfter, sourcePieces);
+        validateBalance(targetAfter, targetPieces);
         if (target.productId() == null) {
             db.jdbc.update("UPDATE shelf_slots SET product_id=? WHERE id=?", form.productId(), target.id());
         }
@@ -118,14 +148,97 @@ class Stock {
         String documentNo = "MV-" + UUID.randomUUID();
         long transferId = db.insert("""
             INSERT INTO stock_transfers(request_id,transfer_no,product_id,source_slot_id,target_slot_id,quantity,
-                                        operator_id,created_at)
-            VALUES(?,?,?,?,?,?,?,?)
-            """, request.id(), documentNo, form.productId(), source.id(), target.id(), form.quantity(), actor, now);
-        var out = new Change(source.id(), Type.TRANSFER_OUT, source.quantity(), sourceAfter);
-        var in = new Change(target.id(), Type.TRANSFER_IN, target.quantity(), targetAfter);
+                                        operator_id,created_at,piece_count)
+            VALUES(?,?,?,?,?,?,?,?,?)
+            """, request.id(), documentNo, form.productId(), source.id(), target.id(), form.quantity(), actor, now, form.pieceCount());
+        var out = new Change(source.id(), Type.TRANSFER_OUT, source.quantity(), sourceAfter, source.pieceCount(), sourcePieces);
+        var in = new Change(target.id(), Type.TRANSFER_IN, target.quantity(), targetAfter, targetBeforePieces, targetPieces);
         write(request.id(), transferId, form.productId(), actor, documentNo, form.note(), out, now);
         write(request.id(), transferId, form.productId(), actor, documentNo, form.note(), in, now);
         return new Result(documentNo, List.of(out, in));
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public WarehouseDb.Slot count(long actor, long slotId, CountForm form, long warehouseId) {
+        db.lockActor(actor);
+        db.lockSlot(slotId);
+        var slot = db.slot(slotId);
+        db.requireWarehouse(slot, warehouseId);
+        if (slot.headCount() == null || slot.productId() == null) throw ApiError.bad("仅支持盘点已绑定鱼胶的格子");
+        if (!Objects.equals(slot.productId(), form.productId()) || slot.quantity().compareTo(form.expectedQuantity()) != 0
+                || !Objects.equals(slot.pieceCount(), form.expectedPieceCount()))
+            throw ApiError.conflict("库存已变化，请刷新后重新盘点");
+        if (form.pieceCount() == null || form.pieceCount() < 0 || Catalog.optional(form.note()) == null)
+            throw ApiError.bad("请填写实际个数和盘点说明");
+        validateBalance(slot.quantity(), form.pieceCount());
+        db.jdbc.update("UPDATE inventory SET piece_count=?,updated_at=CURRENT_TIMESTAMP(6) WHERE slot_id=?", form.pieceCount(), slotId);
+        db.jdbc.update("""
+            INSERT INTO inventory_counts(slot_id,product_id,operator_id,quantity,before_pieces,after_pieces,note,created_at)
+            VALUES(?,?,?,?,?,?,?,?)
+            """, slotId, slot.productId(), actor, slot.quantity(), slot.pieceCount(), form.pieceCount(), form.note().trim(), db.now().getTime());
+        db.audit(actor, "INVENTORY_COUNT", slotId);
+        return db.slot(slotId);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public Result unbind(long actor, long slotId, Unbind form, long warehouseId) {
+        var request = begin(actor, form.requestId(), fingerprint("UNBIND:" + slotId, form));
+        var previous = previous(request.id());
+        if (previous != null) {
+            db.requireWarehouse(db.historicalSlot(slotId), warehouseId);
+            return previous;
+        }
+        db.lockSlot(slotId);
+        var slot = db.slot(slotId);
+        db.requireWarehouse(slot, warehouseId);
+        if (slot.headCount() == null || slot.productId() == null) throw ApiError.bad("仅支持解绑已绑定鱼胶商品的格子");
+        if (!Objects.equals(slot.productId(), form.productId()) || slot.quantity().compareTo(form.expectedQuantity()) != 0
+                || !Objects.equals(slot.pieceCount(), form.expectedPieceCount()))
+            throw ApiError.conflict("格子商品或库存已变化，请刷新后重新确认解绑");
+        db.lockProduct(slot.productId());
+        if (slot.pieceCount() == null) {
+            if (slot.quantity().signum() > 0 && (form.pieceCount() == null || form.pieceCount() <= 0))
+                throw ApiError.bad("个数待盘点，请填写格子中实际剩余个数后解绑");
+            slot = count(actor, slotId, new CountForm(slot.productId(), slot.quantity().signum() == 0 ? 0 : form.pieceCount(),
+                    slot.quantity(), null, "解绑前清点实际个数"), warehouseId);
+        } else if (form.pieceCount() != null && !form.pieceCount().equals(slot.pieceCount())) {
+            throw ApiError.conflict("实际个数与库存不一致，请先盘点后再解绑");
+        }
+        validateBalance(slot.quantity(), slot.pieceCount());
+        String documentNo = (slot.quantity().signum() > 0 ? "OUT-" : "UNBIND-") + UUID.randomUUID();
+        List<Change> changes = List.of();
+        if (slot.quantity().signum() > 0) {
+            var change = new Change(slotId, Type.OUT, slot.quantity(), slot.quantity().subtract(slot.quantity()), slot.pieceCount(), 0);
+            String note = Catalog.optional(form.note());
+            write(request.id(), null, slot.productId(), actor, documentNo,
+                    "解绑商品，剩余库存全部出库" + (note == null ? "" : "；" + note), change, db.now().getTime());
+            changes = List.of(change);
+        }
+        db.jdbc.update("UPDATE shelf_slots SET product_id=NULL,active=TRUE WHERE id=?", slotId);
+        db.jdbc.update("UPDATE stock_requests SET result_document_no=? WHERE id=?", documentNo, request.id());
+        db.audit(actor, "SLOT_UNBIND", slotId);
+        return new Result(documentNo, changes);
+    }
+
+    private void validatePieces(Integer pieces, WarehouseDb.Slot slot) {
+        if (slot.headCount() == null) {
+            if (pieces != null) throw ApiError.bad("零食仓库无需填写鱼胶个数");
+            return;
+        }
+        if (pieces == null || pieces <= 0) throw ApiError.bad("鱼胶出入库须同时填写重量和个数，个数须为正整数");
+        if (slot.pieceCount() == null) throw ApiError.conflict("当前格子个数待盘点，请先由管理员盘点实际个数");
+    }
+
+    private Integer changePieces(int before, int pieces, boolean inbound) {
+        long after = (long) before + (inbound ? (long) pieces : -(long) pieces);
+        if (after < 0) throw ApiError.conflict("个数库存不足，当前可用个数为 " + before);
+        if (after > Integer.MAX_VALUE) throw ApiError.conflict("超出该格子的个数库存上限");
+        return (int) after;
+    }
+
+    private void validateBalance(BigDecimal quantity, Integer pieces) {
+        if (pieces != null && (quantity.signum() == 0) != (pieces == 0))
+            throw ApiError.bad("重量和个数须同时清零或同时有结余，请核对实际库存和操作数量");
     }
 
     private Request begin(long actor, UUID requestId, String fingerprint) {
@@ -145,21 +258,25 @@ class Stock {
     private Result previous(long request) {
         var rows = db.jdbc.query("SELECT * FROM stock_movements WHERE request_id=? ORDER BY id", (r, n) ->
                 new Result(r.getString("document_no"), List.of(CHANGE.mapRow(r, n))), request);
-        if (rows.isEmpty()) return null;
+        if (rows.isEmpty()) {
+            String documentNo = db.jdbc.queryForObject("SELECT result_document_no FROM stock_requests WHERE id=?", String.class, request);
+            return documentNo == null ? null : new Result(documentNo, List.of());
+        }
         return new Result(rows.get(0).documentNo(), rows.stream().flatMap(row -> row.changes().stream()).toList());
     }
 
     private void write(long request, Long transfer, long product, long actor, String documentNo,
                        String note, Change change, long at) {
-        db.jdbc.update("UPDATE inventory SET quantity=?,updated_at=CURRENT_TIMESTAMP(6) WHERE slot_id=?",
-                change.afterQty(), change.slotId());
+        db.jdbc.update("UPDATE inventory SET quantity=?,piece_count=COALESCE(?,piece_count),updated_at=CURRENT_TIMESTAMP(6) WHERE slot_id=?",
+                change.afterQty(), change.afterPieces(), change.slotId());
         db.jdbc.update("""
             INSERT INTO stock_movements(request_id,transfer_id,product_id,slot_id,type,quantity,before_qty,after_qty,
-                                        operator_id,document_no,note,created_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                                        operator_id,document_no,note,created_at,piece_count,before_pieces,after_pieces)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, request, transfer, product, change.slotId(), change.type().name(),
                 change.afterQty().subtract(change.beforeQty()).abs(), change.beforeQty(), change.afterQty(),
-                actor, documentNo, Catalog.optional(note), at);
+                actor, documentNo, Catalog.optional(note), at,
+                change.afterPieces() == null ? null : Math.abs(change.afterPieces() - change.beforePieces()), change.beforePieces(), change.afterPieces());
     }
 
     private void checkSource(WarehouseDb.Slot slot, long expectedProduct) {

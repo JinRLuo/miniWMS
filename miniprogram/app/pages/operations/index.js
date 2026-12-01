@@ -1,11 +1,11 @@
 const { api, ApiError } = require('../../utils/api')
 const { guard, warehouseData } = require('../../utils/page')
-const { scanToken, quantityInput, weightText, inputWeight, requestId, slotView, decimal } = require('../../utils/model')
+const { scanToken, pieceInput, pieceText, quantityInput, weightText, inputWeight, requestId, slotView, decimal } = require('../../utils/model')
 const pendingStore = require('../../utils/pending')
 
 Page({
-  data: { loading: true, busy: false, locating: false, error: '', mode: 'IN', query: '', quantity: '', note: '',
-    unit: '斤', inputUnit: 'JIN', metric: false, slots: [], options: [], selected: null, preview: '', validation: '', pending: null, result: null },
+  data: { loading: true, busy: false, locating: false, error: '', mode: 'IN', query: '', quantity: '', pieceCount: '', note: '',
+    unit: '斤', inputUnit: 'JIN', metric: false, slots: [], options: [], selected: null, preview: '', previewPieces: '', validation: '', pending: null, result: null },
   onShow() { this.load() },
   async onPullDownRefresh() {
     try { if (!this.data.busy) await this.load() } finally { wx.stopPullDownRefresh() }
@@ -20,7 +20,7 @@ Page({
     this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
     try {
       const pending = pendingStore.read(this._owner)
-      this.setData({ pending, inputUnit: this._preference, metric: this.data.fish && this._preference === 'GRAM', unit: this.data.fish ? this._preference === 'GRAM' ? 'g' : '斤' : '', quantity: '', note: '', preview: '', validation: '', result: null })
+      this.setData({ pending, inputUnit: this._preference, metric: this.data.fish && this._preference === 'GRAM', unit: this.data.fish ? this._preference === 'GRAM' ? 'g' : '斤' : '', quantity: '', pieceCount: '', note: '', preview: '', previewPieces: '', validation: '', result: null })
       const slots = await this.loadLocations()
       if (version !== this._version) return
       const entry = app.operation
@@ -65,7 +65,7 @@ Page({
   mode(event) {
     if (this.locked()) return
     const mode = event.currentTarget.dataset.mode
-    if (mode !== this.data.mode) this.setData({ mode, quantity: '', preview: '', validation: '', result: null, error: '' })
+    if (mode !== this.data.mode) this.setData({ mode, quantity: '', pieceCount: '', preview: '', previewPieces: '', validation: '', result: null, error: '' })
   },
   input(event) {
     if (this.locked()) return
@@ -75,21 +75,21 @@ Page({
       const query = event.detail.value.trim().toLowerCase()
       this.setData({ options: this.data.slots.filter(slot => [slot.code, slot.productName, slot.sku].some(value => String(value || '').toLowerCase().includes(query))) })
     }
-    if (field === 'quantity') this.updatePreview()
+    if (field === 'quantity' || field === 'pieceCount') this.updatePreview()
   },
   pick(event) { if (!this.locked()) this.select(this.data.options[Number(event.detail.value)]) },
   select(slot) {
     if (!slot) return
     if (slot.warehouseId !== getApp().warehouse.id) throw new Error('该库位不属于当前仓库，请先切换仓库')
     this.setUnit(slot)
-    this.setData({ selected: slotView(slot, this._preference), error: '', result: null, quantity: '', preview: '', validation: '' })
+    this.setData({ selected: slotView(slot, this._preference), error: '', result: null, quantity: '', pieceCount: '', preview: '', previewPieces: '', validation: '' })
   },
   async resolve(token) {
     const slot = await api('/slots/resolve/' + scanToken(token))
     const app = getApp()
     if (slot.warehouseId !== app.warehouse.id) {
       app.selectWarehouse(slot.warehouseId)
-      this.setData(Object.assign(warehouseData(app), { selected: null, slots: [], options: [], quantity: '', preview: '', result: null }))
+      this.setData(Object.assign(warehouseData(app), { selected: null, slots: [], options: [], quantity: '', pieceCount: '', preview: '', previewPieces: '', result: null }))
       this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
       await this.loadLocations()
     }
@@ -124,15 +124,24 @@ Page({
     const value = quantityInput(quantity, this._preference, this.data.fish, this.data.inputUnit)
     if (mode === 'OUT' && value > selected.quantity) throw new Error('出库数量不能超过当前库存 ' + selected.amount)
     if (mode === 'IN' && selected.quantity + value > 2147483647) throw new Error('入库后库存超出允许范围')
+    if (this.data.fish) {
+      const pieces = pieceInput(this.data.pieceCount)
+      if (selected.pieceCount == null) throw new Error('个数待盘点，请先联系管理员录入实际个数')
+      const after = selected.pieceCount + (mode === 'IN' ? pieces : -pieces)
+      if (after < 0) throw new Error('出库个数不能超过当前个数库存 ' + selected.pieceCount)
+      if (after > 2147483647) throw new Error('入库后个数超出允许范围')
+      if ((decimal(selected.quantity + (mode === 'IN' ? value : -value)) === 0) !== (after === 0)) throw new Error('重量和个数须同时清零或同时有结余')
+    }
     return value
   },
   updatePreview() {
-    if (!this.data.quantity || !this.data.selected) { this.setData({ preview: '', validation: '' }); return }
+    if (!this.data.quantity || !this.data.selected) { this.setData({ preview: '', previewPieces: '', validation: '' }); return }
     try {
       const value = this.validate()
       const after = decimal(this.data.selected.quantity + (this.data.mode === 'IN' ? value : -value))
-      this.setData({ preview: weightText(after, this._preference, this.data.selected.unit), validation: '' })
-    } catch (error) { this.setData({ preview: '', validation: error.message }) }
+      this.setData({ preview: weightText(after, this._preference, this.data.selected.unit),
+        previewPieces: this.data.fish ? pieceText(this.data.selected.pieceCount + (this.data.mode === 'IN' ? 1 : -1) * Number(this.data.pieceCount)) : '', validation: '' })
+    } catch (error) { this.setData({ preview: '', previewPieces: '', validation: error.message }) }
   },
   async submit() {
     if (this.locked() || this.data.loading) return
@@ -141,7 +150,7 @@ Page({
       const pending = { mode: this.data.mode, slot: this.data.selected, preference: this._preference,
         warehouseId: getApp().warehouse.id, path: '/stock/' + this.data.mode.toLowerCase(),
         body: { requestId: requestId(), slotId: this.data.selected.id, productId: this.data.selected.productId,
-          quantity, note: this.data.note.trim() } }
+          quantity, ...(this.data.fish ? { pieceCount: pieceInput(this.data.pieceCount) } : {}), note: this.data.note.trim() } }
       // Persist before sending, so a closed page/process can safely recover the same request.
       pendingStore.save(this._owner, pending)
       this.setData({ pending, error: '', result: null })
@@ -162,13 +171,13 @@ Page({
       const result = await api(pending.path, pending.body)
       pendingStore.clear(this._owner)
       const change = result.changes[0]
-      const selected = Object.assign({}, pending.slot, { quantity: change.afterQty })
+      const selected = Object.assign({}, pending.slot, { quantity: change.afterQty, pieceCount: change.afterPieces })
       const preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
       const slots = this.data.slots.map(slot => slot.id === selected.id ? slotView(selected, preference) : slot)
       this.setData({ pending: null, result: { documentNo: result.documentNo,
-        amount: weightText(change.afterQty, preference, selected.unit) },
+        amount: weightText(change.afterQty, preference, selected.unit), pieces: pieceText(change.afterPieces) },
         selected: slotView(selected, preference), slots, options: slots, query: '',
-        quantity: '', note: '', preview: '', validation: '' })
+        quantity: '', pieceCount: '', note: '', preview: '', previewPieces: '', validation: '' })
     } catch (error) {
       if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 403, 408, 429].includes(error.status)) {
         pendingStore.clear(this._owner)

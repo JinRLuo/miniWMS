@@ -85,10 +85,12 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     assert.ok(slot)
     operation.select(slot)
     operation.input({ currentTarget: { dataset: { field: 'quantity' } }, detail: { value: '0.5' } })
+    operation.input({ currentTarget: { dataset: { field: 'pieceCount' } }, detail: { value: '1' } })
     loseNextWrite = true
     await operation.submit()
     assert.ok(operation.data.pending)
     assert.equal(operation.data.pending.body.quantity, 0.001)
+    assert.equal(operation.data.pending.body.pieceCount, 1)
     delete require.cache[require.resolve('../app/pages/operations/index')]
     const retry = loadPage('pages/operations/index')
     await retry.load()
@@ -97,7 +99,9 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     assert.equal(retry.data.error, '')
     const after = await api('/slots/by-code/' + slot.code)
     assert.equal(after.quantity, Number((slot.quantity + 0.001).toFixed(3)))
+    assert.equal(after.pieceCount, slot.pieceCount + 1)
     assert.equal(retry.data.quantity, '')
+    assert.equal(retry.data.pieceCount, '')
     const qr = await fetch('http://127.0.0.1:' + port + '/api/slots/' + slot.id + '/qrcode', {
       headers: { Cookie: [...storage.values()][0].JSESSIONID ? 'JSESSIONID=' + [...storage.values()][0].JSESSIONID : '' },
     })
@@ -126,6 +130,7 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     await operation.load()
     operation.select(slot)
     operation.input({ currentTarget: { dataset: { field: 'quantity' } }, detail: { value: '0.001' } })
+    operation.input({ currentTarget: { dataset: { field: 'pieceCount' } }, detail: { value: '1' } })
     await operation.submit()
     assert.equal(operation.data.error, '')
     await history.initialize()
@@ -181,5 +186,28 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     assert.equal((await api('/slots/by-code/' + slot.code)).quantity, Number((fishBalance + 0.001).toFixed(3)))
     await assert.rejects(api('/stock/in', { requestId: require('../app/utils/model').requestId(), slotId: snack.id,
       productId: snack.productId, quantity: 1 }), error => error.status === 400 || error.status === 409)
+    // Exercise administrator cell lifecycle against real HTTP and the same stock ledger.
+    const demoShelf = await api('/shelves', { code: 'SMOKELIFE', name: '生命周期验收', layerCount: 1, warehouseId: 2, cellCounts: [2] })
+    const demoCells = (await api('/slots')).filter(row => row.shelfId === demoShelf.id)
+    const demoCell = demoCells[0]
+    await api('/slots/' + demoCell.id, { productId: slot.productId, active: true }, 'PUT')
+    await api('/stock/in', { requestId: require('../app/utils/model').requestId(), slotId: demoCell.id, productId: slot.productId, quantity: 1.25, pieceCount: 17 })
+    const unbindBody = { requestId: require('../app/utils/model').requestId(), productId: slot.productId, expectedQuantity: 1.25, expectedPieceCount: 17, note: '解绑验收' }
+    const unbound = await api('/slots/' + demoCell.id + '/unbind', unbindBody)
+    assert.equal(unbound.changes[0].afterQty, 0)
+    assert.equal(unbound.changes[0].afterPieces, 0)
+    assert.deepEqual(await api('/slots/' + demoCell.id + '/unbind', unbindBody), unbound)
+    const vacant = await api('/slots/by-code/' + demoCell.code)
+    assert.equal(vacant.productId, null)
+    assert.equal(vacant.active, true)
+    await api('/slots/' + demoCell.id, undefined, 'DELETE')
+    await assert.rejects(api('/slots/by-code/' + demoCell.code), error => error.status === 404)
+    const archivedHistory = await api('/stock/movements?slotId=' + demoCell.id)
+    assert.equal(archivedHistory.rows.length, 2)
+    assert.match(archivedHistory.rows[0].note, /解绑商品/)
+    await api('/shelves/' + demoShelf.id, { code: demoShelf.code, name: demoShelf.name, layerCount: 1, warehouseId: 2, cellCounts: [0] }, 'PUT')
+    assert.equal((await api('/slots')).filter(row => row.shelfId === demoShelf.id).length, 0)
+    await api('/shelves/' + demoShelf.id, { code: demoShelf.code, name: demoShelf.name, layerCount: 1, warehouseId: 2, cellCounts: [2] }, 'PUT')
+    assert.deepEqual((await api('/slots')).filter(row => row.shelfId === demoShelf.id).map(row => row.cellNo), [3, 4])
     await api('/auth/logout', undefined, 'POST')
   })

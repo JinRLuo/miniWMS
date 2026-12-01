@@ -120,6 +120,25 @@ class WarehouseApi {
         return catalog.saveSlot(id, form, user.id(), warehouseId);
     }
 
+    @PutMapping("/slots/{id}/piece-count")
+    WarehouseDb.Slot countPieces(@PathVariable long id, @RequestParam(defaultValue="1") long warehouseId,
+                                @Valid @RequestBody Stock.CountForm form, @AuthenticationPrincipal Accounts.Principal user) {
+        return stock.count(user.id(), id, form, warehouseId);
+    }
+
+    @PostMapping("/slots/{id}/unbind")
+    Stock.Result unbindSlot(@PathVariable long id, @RequestParam(defaultValue="1") long warehouseId,
+                            @Valid @RequestBody Stock.Unbind form, @AuthenticationPrincipal Accounts.Principal user) {
+        return stock.unbind(user.id(), id, form, warehouseId);
+    }
+
+    @DeleteMapping("/slots/{id}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    void deleteSlot(@PathVariable long id, @RequestParam(defaultValue="1") long warehouseId,
+                    @AuthenticationPrincipal Accounts.Principal user) {
+        catalog.deleteSlot(id, user.id(), warehouseId);
+    }
+
     @GetMapping("/slots/by-code/{code}")
     WarehouseDb.Slot byCode(@PathVariable String code, @RequestParam(defaultValue="1") long warehouseId) {
         return db.byCode(code, warehouseId);
@@ -130,7 +149,7 @@ class WarehouseApi {
 
     @GetMapping("/slots/{id}/qrcode")
     ResponseEntity<byte[]> qr(@PathVariable long id, HttpServletRequest request) throws Exception {
-        var token = db.one("SELECT qr_token FROM shelf_slots WHERE id=?", (r, n) -> r.getString(1), "货架层不存在", id);
+        var token = db.one("SELECT qr_token FROM shelf_slots WHERE id=? AND deleted=FALSE", (r, n) -> r.getString(1), "库位不存在或已删除", id);
         UriComponentsBuilder uri = publicUrl.isBlank()
                 ? UriComponentsBuilder.newInstance().scheme(request.getScheme()).host(request.getServerName())
                     .port(request.getServerPort())

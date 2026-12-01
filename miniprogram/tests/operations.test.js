@@ -2,7 +2,7 @@ const { test, beforeEach } = require('node:test')
 const assert = require('node:assert/strict')
 const { fresh, mockWx, loadPage } = require('./helpers')
 let app
-const slot = { id: 5, productId: 7, code: 'YJ01-01-01', quantity: 5, active: true, productActive: true,
+const slot = { id: 5, productId: 7, code: 'YJ01-01-01', quantity: 5, pieceCount: 160, active: true, productActive: true,
   warehouseId: 2, unit: '斤', variety: '白花', headCount: 33, productName: '白花 · 33头' }
 beforeEach(() => {
   fresh(); mockWx()
@@ -21,6 +21,7 @@ async function setup(selectedSlot = slot) {
   const page = loadPage('pages/operations/index.js')
   await page.load(); page.select(selectedSlot)
   page.input(event('quantity', '1.125'))
+  if (app.warehouse.type === 'FISH_MAW') page.input(event('pieceCount', '32'))
   return page
 }
 test('network loss persists a request and retries exactly the same payload after page recreation', async () => {
@@ -35,6 +36,7 @@ test('network loss persists a request and retries exactly the same payload after
   }
   await page.submit()
   assert.equal(first.quantity, 1.125)
+  assert.equal(first.pieceCount, 32)
   assert.ok(page.data.pending)
   const saved = require('../app/utils/pending').read(3)
   assert.deepEqual(saved.body, first)
@@ -48,13 +50,16 @@ test('network loss persists a request and retries exactly the same payload after
   assert.deepEqual(recreated.data.pending.body, first)
   wx.request = options => {
     assert.deepEqual(options.data, first)
-    options.success({ statusCode: 200, data: { documentNo: 'IN-test', changes: [{ afterQty: 6.125 }] } })
+    options.success({ statusCode: 200, data: { documentNo: 'IN-test', changes: [{ afterQty: 6.125, afterPieces: 192 }] } })
   }
   await recreated.send()
   assert.equal(recreated.data.result.amount, '6.125 斤')
   assert.equal(recreated.data.pending, null)
   assert.equal(require('../app/utils/pending').read(3), null)
   assert.equal(recreated.data.quantity, '')
+  assert.equal(recreated.data.pieceCount, '')
+  assert.equal(recreated.data.selected.pieceCount, 192)
+  assert.equal(recreated.data.result.pieces, '192 个')
 })
 test('pending requests stay isolated between accounts', async () => {
   const store = require('../app/utils/pending')
@@ -128,4 +133,25 @@ test('snack operations preserve product units and reject fractional quantities w
   assert.equal(page.data.preview, '7 盒')
   page.input(event('quantity', '0.5'))
   assert.throws(() => page.validate(), /整数/)
+})
+
+test('fish operations require actual integer pieces, reject piece overdraw and clear both fields on mode changes', async () => {
+  const page = await setup()
+  page.input(event('pieceCount', ''))
+  assert.throws(() => page.validate(), /实际个数/)
+  for (const raw of ['1.5', '0', '-1', '2147483648']) {
+    page.input(event('pieceCount', raw))
+    assert.throws(() => page.validate(), /整数/)
+  }
+  page.mode({ currentTarget: { dataset: { mode: 'OUT' } } })
+  assert.equal(page.data.quantity, '')
+  assert.equal(page.data.pieceCount, '')
+  page.input(event('quantity', '1'))
+  page.input(event('pieceCount', '161'))
+  assert.throws(() => page.validate(), /超过当前个数/)
+  page.input(event('pieceCount', '17'))
+  assert.equal(page.validate(), 1)
+  assert.equal(page.data.previewPieces, '143 个')
+  page.setData({ selected: { ...slot, pieceCount: null } })
+  assert.throws(() => page.validate(), /待盘点/)
 })

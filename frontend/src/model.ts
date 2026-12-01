@@ -37,7 +37,7 @@ export interface Product {
   warehouseId: number
   variety: string | null
   headCount: number | null
-  estimatedCount: number | null
+  pieceCount: number | null
   specificationLocked: boolean
 }
 export interface Shelf {
@@ -65,7 +65,7 @@ export interface Slot {
   cellNo: number
   variety: string | null
   headCount: number | null
-  estimatedCount: number | null
+  pieceCount: number | null
 }
 export type ProductChoice = Pick<Product, 'id' | 'sku' | 'name' | 'active' | 'variety' | 'headCount'>
 export type SlotChoice = Pick<Slot, 'id' | 'code' | 'active'>
@@ -98,12 +98,16 @@ export interface Movement {
   quantity: number
   beforeQty: number
   afterQty: number
+  pieceCount: number | null
+  beforePieces: number | null
+  afterPieces: number | null
   operator: string
   note: string | null
   unit: string
   headCount?: number | null
 }
 export interface Transfer {
+  pieceCount: number | null
   id: number
   createdAt: number
   transferNo: string
@@ -120,6 +124,9 @@ export interface Transfer {
 export interface Page<T> { rows: T[]; more: boolean }
 export interface Trend { date: string; inbound: number; outbound: number }
 export interface ProductStats {
+  inboundPieces: number | null
+  outboundPieces: number | null
+  pieceCount: number | null
   id: number
   sku: string
   name: string
@@ -130,13 +137,13 @@ export interface ProductStats {
 }
 export interface StockResult {
   documentNo: string
-  changes: { slotId: number; type: Type; beforeQty: number; afterQty: number }[]
+  changes: { slotId: number; type: Type; beforeQty: number; afterQty: number; beforePieces: number | null; afterPieces: number | null }[]
 }
 export const typeLabel: Record<Type, string> = {
   IN: '入库', OUT: '出库', TRANSFER_IN: '移库转入', TRANSFER_OUT: '移库转出',
 }
 
-export const estimate = (quantity: number, heads: number | null | undefined) => heads == null ? null : Math.round(quantity * heads + 1e-8)
+export const pieceText = (value: number | null | undefined, unknown = '个数待盘点') => value == null ? unknown : number(value) + ' 个'
 export const decimal = (value: number) => Math.round(value * 1000) / 1000
 
 export const number = (value: number) => new Intl.NumberFormat('zh-CN').format(value)

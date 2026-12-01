@@ -1,13 +1,36 @@
 const { api } = require('../../utils/api')
 const { guard } = require('../../utils/page')
-const { weightText, slotView } = require('../../utils/model')
+const { weightText, slotView, pieceText } = require('../../utils/model')
 Page({
-  data: { loading: true, error: '', tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, shown: [], count: 0, hasMore: false },
+  data: { countSlot: null, countBusy: false, countForm: { pieceCount: '', note: '' }, loading: true, error: '', tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, shown: [], count: 0, hasMore: false },
+  countInput(event) { this.setData({ ['countForm.' + event.currentTarget.dataset.field]: event.detail.value }) },
+  count(event) {
+    const slot = (this._slots || []).find(row => row.id === event.currentTarget.dataset.id)
+    if (slot && slot.productId && this.data.fish) this.setData({ countSlot: slot, countForm: { pieceCount: slot.pieceCount == null ? '' : String(slot.pieceCount), note: '' }, error: '' })
+  },
+  cancelCount() { if (!this.data.countBusy) this.setData({ countSlot: null }) },
+  async saveCount() {
+    if (this.data.countBusy || !this.data.countSlot) return
+    const slot = this.data.countSlot
+    const app = getApp()
+    if (slot.warehouseId !== app.warehouse.id) { this.setData({ countSlot: null, error: '仓库已切换，请重新选择格子' }); return }
+    if (app._stockBusy) { this.setData({ error: '正在处理库存操作，请稍后重试' }); return }
+    const raw = this.data.countForm.pieceCount.trim()
+    const pieces = Number(raw)
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(pieces) || pieces < 0 || pieces > 2147483647 || !this.data.countForm.note.trim()) { this.setData({ error: '请填写整数个数和盘点说明' }); return }
+    this.setData({ countBusy: true, error: '' })
+    app._stockBusy = true
+    try {
+      await api('/slots/' + slot.id + '/piece-count', { productId: slot.productId, pieceCount: pieces, expectedQuantity: slot.quantity, expectedPieceCount: slot.pieceCount, note: this.data.countForm.note.trim() }, 'PUT')
+      this.setData({ countSlot: null }); await this.load()
+    } catch (error) { this.setData({ error: error.message }) }
+    finally { app._stockBusy = false; this.setData({ countBusy: false }) }
+  },
   onShow() { this.load() },
   async onPullDownRefresh() { try { await this.load() } finally { wx.stopPullDownRefresh() } },
   async load() {
     const version = this._version = (this._version || 0) + 1
-    this.setData({ loading: true, error: '' })
+    this.setData({ loading: true, error: '', countSlot: null })
     const app = await guard(this, 'inventory', true)
     if (!app) return
     try {
@@ -18,7 +41,7 @@ Page({
         amount: weightText(product.quantity, preference, product.unit),
         warning: product.warningLevel === null ? '未设置' : weightText(product.warningLevel, preference, product.unit),
         low: product.active && product.warningLevel !== null && product.quantity < product.warningLevel,
-        estimate: Math.round(product.quantity * (product.headCount || 0) + 1e-8),
+        pieces: pieceText(product.pieceCount),
       }))
       this._slots = slots.map(slot => slotView(slot, preference))
       const choices = [{ id: '', name: '全部货架' }].concat(shelves)

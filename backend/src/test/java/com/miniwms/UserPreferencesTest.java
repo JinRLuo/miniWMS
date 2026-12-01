@@ -63,7 +63,7 @@ class UserPreferencesTest {
         var shelf = catalog.saveShelf(null,new Catalog.ShelfForm("W"+UUID.randomUUID().toString().substring(0,8),"单位测试",1,2L,List.of(1)),admin);
         long slot = db.slots(2).stream().filter(value->value.shelfId()==shelf.id()).findFirst().orElseThrow().id();
         catalog.saveSlot(slot,new Catalog.SlotForm(product.id(),true),admin,2);
-        stock.adjust(operator.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),new BigDecimal("0.125"),"WEIGHT-TEST",null),2);
+        stock.adjust(operator.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),new BigDecimal("0.125"),"WEIGHT-TEST",null, 4),2);
         var session = login(operator.username());
         String jin = csv(session,product.id());
         assertThat(jin).contains("\"0.125\",\"0\",\"0.125\"").contains("\"斤\",\"33\"");
@@ -71,23 +71,23 @@ class UserPreferencesTest {
         String grams = csv(session,product.id());
         assertThat(grams).contains("\"62.5\",\"0\",\"62.5\"").contains("\"g\",\"33\"");
         assertThat(db.slot(slot).quantity()).isEqualByComparingTo("0.125");
-        assertThat(db.slot(slot).headCount()).isEqualTo(33);
-        assertThat(db.slot(slot).getEstimatedCount()).isEqualByComparingTo("4");
+        assertThat(db.slot(slot).headCount()).isEqualByComparingTo("33");
+        assertThat(db.slot(slot).pieceCount()).isEqualTo(4);
         var pieces = UserPreferences.WeightUnit.GRAM.exportScale("件", new BigDecimal("12"));
         assertThat(pieces.display(new BigDecimal("12"))).isEqualByComparingTo("12");
         assertThat(pieces.unit()).isEqualTo("件");
         preferences.save(operator.id(),new UserPreferences.Settings(UserPreferences.WeightUnit.JIN));
         assertThat(csv(session,product.id())).isEqualTo(jin);
-        stock.adjust(operator.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),new BigDecimal("1.876"),"METRIC-KG",null),2);
+        stock.adjust(operator.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),new BigDecimal("1.876"),"METRIC-KG",null, 60),2);
         preferences.save(operator.id(),new UserPreferences.Settings(UserPreferences.WeightUnit.GRAM));
         assertThat(csv(session,product.id())).contains("\"0.938\",\"0.0625\",\"1.0005\"").contains("\"kg\",\"33\"");
-        stock.adjust(operator.id(),Stock.Type.OUT,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),new BigDecimal("0.001"),"METRIC-HALF-GRAM",null),2);
+        stock.adjust(operator.id(),Stock.Type.OUT,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),new BigDecimal("0.001"),"METRIC-HALF-GRAM",null, 1),2);
         assertThat(csv(session,product.id())).contains("\"0.0005\",\"1.0005\",\"1\"");
         assertThat(db.slot(slot).quantity()).isEqualByComparingTo("2");
     }
 
     @Test
-    void specificationLockSurvivesClearingStockAndRejectsCoreChangesThroughTheApi() throws Exception {
+    void varietyLockSurvivesClearingStockButHeadsCanBeCorrectedThroughTheApi() throws Exception {
         long admin = accounts.findByUsername("admin").id();
         var product = catalog.saveProduct(null,form("LOCK-"+UUID.randomUUID(),"白花",33,null),admin);
         assertThat(product.specificationLocked()).isFalse();
@@ -96,21 +96,23 @@ class UserPreferencesTest {
         var shelf = catalog.saveShelf(null,new Catalog.ShelfForm("L"+UUID.randomUUID().toString().substring(0,8),"锁定测试",1,2L,List.of(1)),admin);
         long slot = db.slots(2).stream().filter(value->value.shelfId()==shelf.id()).findFirst().orElseThrow().id();
         catalog.saveSlot(slot,new Catalog.SlotForm(product.id(),true),admin,2);
-        stock.adjust(admin,Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),1,null,null),2);
-        stock.adjust(admin,Stock.Type.OUT,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),1,null,null),2);
+        stock.adjust(admin,Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),1,null,null, 1),2);
+        stock.adjust(admin,Stock.Type.OUT,new Stock.Adjust(UUID.randomUUID(),slot,product.id(),1,null,null, 1),2);
         assertThat(db.slot(slot).quantity()).isZero();
         var session = adminSession();
         mvc.perform(get("/api/products").param("warehouseId","2").session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id == " + product.id() + ")].specificationLocked").value(org.hamcrest.Matchers.contains(true)));
-        for (var change : List.of(form(product.sku(),"白花",40,null),form(product.sku(),"黄花",50,null))) {
-            mvc.perform(put("/api/products/"+product.id()).param("warehouseId","2").session(session).with(csrf())
-                    .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(change))).andExpect(status().isConflict());
-        }
         mvc.perform(put("/api/products/"+product.id()).param("warehouseId","2").session(session).with(csrf())
-                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(form(product.sku(),"黄花",40,"允许编辑备注"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.specificationLocked").value(true)).andExpect(jsonPath("$.note").value("允许编辑备注"));
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(form(product.sku(),"白花",40,null))))
+                .andExpect(status().isConflict());
+        mvc.perform(put("/api/products/"+product.id()).param("warehouseId","2").session(session).with(csrf())
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(form(product.sku(),"黄花",50,"修正头数和备注"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.specificationLocked").value(true))
+                .andExpect(jsonPath("$.headCount").value(50)).andExpect(jsonPath("$.note").value("修正头数和备注"));
         assertThat(db.slot(slot).variety()).isEqualTo("黄花");
-        assertThat(db.slot(slot).headCount()).isEqualTo(40);
+        assertThat(db.slot(slot).headCount()).isEqualByComparingTo("50");
+        assertThat(db.slot(slot).quantity()).isZero();
+        assertThat(db.slot(slot).pieceCount()).isZero();
     }
 
     private Catalog.ProductForm form(String sku,String variety,int heads,String note) {

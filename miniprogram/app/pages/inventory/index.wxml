@@ -6,15 +6,16 @@
   <picker wx:if="{{tab === 'slot'}}" range="{{shelves}}" range-key="name" value="{{shelfIndex}}" bindchange="shelf"><view class="picker mb">{{shelves[shelfIndex].name}}</view></picker>
   <view wx:else class="row mb"><text class="muted">仅显示低库存{{productLabel}}</text><switch color="#245b48" checked="{{lowOnly}}" bindchange="low" /></view>
   <view class="error" wx:if="{{error}}">{{error}}<button class="plain" bindtap="load">重新加载</button></view>
+  <view wx:if="{{countSlot}}" class="card"><view class="section-title">盘点个数 · {{countSlot.code}}</view><view class="muted">当前 {{countSlot.amount}} · {{countSlot.pieces}}，重量保持不变</view><view class="field"><text class="field-label">实际个数（个）</text><input type="number" value="{{countForm.pieceCount}}" data-field="pieceCount" bindinput="countInput" maxlength="10" disabled="{{countBusy}}" /></view><view class="field"><text class="field-label">盘点说明</text><textarea value="{{countForm.note}}" data-field="note" bindinput="countInput" maxlength="500" disabled="{{countBusy}}" /></view><view class="actions"><button class="secondary" bindtap="cancelCount" disabled="{{countBusy}}">取消</button><button class="primary" bindtap="saveCount" disabled="{{countBusy}}">保存实际个数</button></view></view>
   <view wx:if="{{loading}}" class="empty">正在查询库存…</view>
   <block wx:else>
     <view class="muted mb">共 {{count}} {{tab === 'slot' ? '个' + slotLabel : '种' + productLabel}}</view>
     <view wx:for="{{shown}}" wx:key="id" class="card">
       <view class="row"><text class="section-title">{{tab === 'slot' ? item.code : item.name}}</text><text class="tag {{item.low ? 'out' : ''}}">{{item.low ? '库存预警' : !item.active ? '已停用' : tab === 'slot' && !item.productId ? '未绑定' : '已启用'}}</text></view>
       <view wx:if="{{tab === 'slot'}}" class="muted">{{item.productName || '请在电脑端绑定' + productLabel}}</view>
-      <view class="amount">{{item.amount}}<text class="muted" wx:if="{{item.headCount}}">约 {{item.estimate}} 个</text></view>
+      <view class="amount">{{item.amount}}<text class="muted" wx:if="{{item.headCount}}">{{item.pieces}}</text></view>
       <view wx:if="{{tab === 'product'}}" class="muted">预警值 {{item.warning}} · {{item.sku}}</view>
-      <view wx:if="{{tab === 'slot'}}" class="actions"><button class="secondary" data-id="{{item.id}}" data-mode="IN" bindtap="operation" disabled="{{!item.active || !item.productId || !item.productActive}}">入库</button><button class="secondary" data-id="{{item.id}}" data-mode="OUT" bindtap="operation" disabled="{{!item.active || !item.productId || !item.quantity}}">出库</button><button class="secondary" data-id="{{item.id}}" bindtap="history">记录</button></view>
+      <view wx:if="{{tab === 'slot'}}" class="actions"><button class="secondary" data-id="{{item.id}}" data-mode="IN" bindtap="operation" disabled="{{!item.active || !item.productId || !item.productActive}}">入库</button><button class="secondary" data-id="{{item.id}}" data-mode="OUT" bindtap="operation" disabled="{{!item.active || !item.productId || !item.quantity}}">出库</button><button wx:if="{{fish && item.productId}}" class="secondary" data-id="{{item.id}}" bindtap="count">盘点个数</button><button class="secondary" data-id="{{item.id}}" bindtap="history">记录</button></view>
     </view>
     <view wx:if="{{!shown.length && !error}}" class="empty">没有符合条件的库存</view>
     <button wx:if="{{hasMore}}" class="plain" bindtap="more">加载更多</button>

@@ -53,3 +53,14 @@ test('kilogram inputs and unit switches preserve exact base quantities and half-
     assert.equal(quantityInput(String(inputWeight(base, 'KILOGRAM')), 'GRAM', true, 'KILOGRAM'), base)
   }
 })
+
+test('slot and movement counts come only from recorded values and never from weight or decimal heads', () => {
+  const { slotView, pieceInput } = require('../app/utils/model')
+  assert.equal(slotView({ quantity: 5, headCount: 33.125, pieceCount: 143 }, 'JIN').pieces, '143 个')
+  assert.equal(slotView({ quantity: 5, headCount: 33.125, pieceCount: null }, 'JIN').pieces, '个数待盘点')
+  assert.equal(pieceInput('143'), 143)
+  const row = movement({ type: 'OUT', quantity: 1, beforeQty: 5, afterQty: 4, headCount: 33.125, pieceCount: 17, beforePieces: 143, afterPieces: 126 }, 'JIN')
+  assert.equal(row.pieces, '17 个')
+  assert.equal(row.pieceBalance, '143 个 → 126 个')
+  assert.equal(movement({ type: 'IN', headCount: 33.125 }, 'JIN').pieces, '历史未记录个数')
+})

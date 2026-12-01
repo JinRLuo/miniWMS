@@ -201,29 +201,29 @@ class WarehouseTest {
     }
 
     @Test
-    void fishCellsSupportExactWeightAndEstimatedCountsAndRetry() {
+    void fishCellsSupportExactWeightAndIndependentCountsAndRetry() {
         var f = fishFixture();
         var source = f.slots().get(0);
         var target = f.slots().get(1);
-        var inbound = new Stock.Adjust(UUID.randomUUID(), source.id(), f.product().id(), new BigDecimal("5.000"), null, null);
+        var inbound = new Stock.Adjust(UUID.randomUUID(), source.id(), f.product().id(), new BigDecimal("5.000"), null, null, 160);
         var result = stock.adjust(admin.id(), Stock.Type.IN, inbound, 2);
         assertThat(stock.adjust(admin.id(), Stock.Type.IN,
-                new Stock.Adjust(inbound.requestId(), source.id(), f.product().id(), new BigDecimal("5"), null, null), 2)).isEqualTo(result);
-        assertThat(db.slot(source.id()).getEstimatedCount()).isEqualByComparingTo("165");
-        stock.adjust(admin.id(), Stock.Type.OUT, new Stock.Adjust(UUID.randomUUID(), source.id(), f.product().id(), new BigDecimal("1.2"), null, null), 2);
+                new Stock.Adjust(inbound.requestId(), source.id(), f.product().id(), new BigDecimal("5"), null, null, 160), 2)).isEqualTo(result);
+        assertThat(db.slot(source.id()).pieceCount()).isEqualTo(160);
+        stock.adjust(admin.id(), Stock.Type.OUT, new Stock.Adjust(UUID.randomUUID(), source.id(), f.product().id(), new BigDecimal("1.2"), null, null, 35), 2);
         assertThat(db.slot(source.id()).quantity()).isEqualByComparingTo("3.8");
-        assertThat(db.slot(source.id()).getEstimatedCount()).isEqualByComparingTo("125");
-        stock.transfer(admin.id(), new Stock.Transfer(UUID.randomUUID(), source.id(), target.id(), f.product().id(), new BigDecimal("0.001"), null), 2);
+        assertThat(db.slot(source.id()).pieceCount()).isEqualTo(125);
+        stock.transfer(admin.id(), new Stock.Transfer(UUID.randomUUID(), source.id(), target.id(), f.product().id(), new BigDecimal("0.001"), null, 1), 2);
         assertThat(db.slot(source.id()).quantity()).isEqualByComparingTo("3.799");
         assertThat(db.slot(target.id()).quantity()).isEqualByComparingTo("0.001");
         var stat = reports.products(null, null, 2).stream().filter(p -> p.id() == f.product().id()).findFirst().orElseThrow();
         assertThat(stat.quantity()).isEqualByComparingTo("3.8");
         assertThat(stat.outbound()).isEqualByComparingTo("1.2");
         assertThatThrownBy(() -> stock.adjust(admin.id(), Stock.Type.OUT,
-                new Stock.Adjust(UUID.randomUUID(), source.id(), f.product().id(), new BigDecimal("3.8"), null, null), 2))
+                new Stock.Adjust(UUID.randomUUID(), source.id(), f.product().id(), new BigDecimal("3.8"), null, null, 1), 2))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("库存不足");
         assertThatThrownBy(() -> stock.adjust(admin.id(), Stock.Type.IN,
-                new Stock.Adjust(UUID.randomUUID(), source.id(), f.product().id(), new BigDecimal("0.0001"), null, null), 2))
+                new Stock.Adjust(UUID.randomUUID(), source.id(), f.product().id(), new BigDecimal("0.0001"), null, null, 1), 2))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("三位小数");
     }
 
@@ -277,7 +277,7 @@ class WarehouseTest {
     void warehouseReadsCodeLookupQrAndExportsStayScoped() throws Exception {
         var f = fishFixture();
         long slot = f.slots().get(0).id();
-        stock.adjust(admin.id(), Stock.Type.IN, new Stock.Adjust(UUID.randomUUID(), slot, f.product().id(), new BigDecimal("0.125"), "FISH-IN", null), 2);
+        stock.adjust(admin.id(), Stock.Type.IN, new Stock.Adjust(UUID.randomUUID(), slot, f.product().id(), new BigDecimal("0.125"), "FISH-IN", null, 4), 2);
         var session = session("admin", ADMIN_PASSWORD);
         mvc.perform(get("/api/products").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.warehouseId == 2)]").isEmpty());
@@ -301,17 +301,17 @@ class WarehouseTest {
     }
 
     @Test
-    void fishShelvesHaveVariableCellsAndStockedSpecificationsCannotBeRewritten() {
+    void fishShelvesHaveVariableCellsAndStockedVarietiesCannotBeRewritten() {
         var f = fishFixture();
         assertThat(f.slots()).hasSize(5);
         assertThat(f.slots().stream().filter(s -> s.layerNo() == 1)).hasSize(2);
         assertThat(f.slots().stream().filter(s -> s.layerNo() == 2)).hasSize(3);
-        stock.adjust(admin.id(), Stock.Type.IN, new Stock.Adjust(UUID.randomUUID(), f.slots().get(0).id(), f.product().id(), 1, null, null), 2);
+        stock.adjust(admin.id(), Stock.Type.IN, new Stock.Adjust(UUID.randomUUID(), f.slots().get(0).id(), f.product().id(), 1, null, null, 10), 2);
         assertThatThrownBy(() -> catalog.saveProduct(f.product().id(), new Catalog.ProductForm(f.product().sku(), "鱼胶", null,
-                null, null, "斤", null, null, true, null, 2L, "白花", 50), admin.id()))
+                null, null, "斤", null, null, true, null, 2L, "黄花", 50), admin.id()))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("已有库存流水");
         assertThatThrownBy(() -> catalog.saveSlot(f.slots().get(0).id(), new Catalog.SlotForm(null, true), admin.id(), 2))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("先清空");
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("先解绑");
     }
 
     private Fixture fishFixture() {
