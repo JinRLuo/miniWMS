@@ -87,11 +87,12 @@ class RedisSessionTest {
                 var slot = db.slot(slotId);
                 assertThat(get(client, "/slots?warehouseId=2").statusCode()).isEqualTo(200);
                 second.getBean(Stock.class).adjust(admin, Stock.Type.IN, new Stock.Adjust(UUID.randomUUID(), slotId,
-                        slot.productId(), new BigDecimal("0.125"), null, "Redis integration test"), 2);
+                        slot.productId(), new BigDecimal("0.125"), null, "Redis integration test", 4), 2);
                 JsonNode fresh = json.readTree(get(client, "/slots?warehouseId=2").body());
                 JsonNode updated = java.util.stream.StreamSupport.stream(fresh.spliterator(), false)
                         .filter(value -> value.get("id").asLong() == slotId).findFirst().orElseThrow();
                 assertThat(updated.get("quantity").decimalValue()).isEqualByComparingTo(slot.quantity().add(new BigDecimal("0.125")));
+                assertThat(updated.get("pieceCount").asInt()).isEqualTo(slot.pieceCount() + 4);
 
                 var operator = accounts.save(null, new Accounts.Form("redis-operator", "Redis 操作员", Accounts.Role.OPERATOR,
                         true, PASSWORD), admin);
