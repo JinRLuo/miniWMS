@@ -212,3 +212,15 @@ test('a legacy browser session is replaced with the actual WeChat identity befor
   assert.equal(routes.at(-1), '/pages/pending/index')
   assert.ok(!calls.some(call => call.path === '/api/warehouses'))
 })
+
+test('warehouse revocation clears cached warehouse data without changing account approval', async () => {
+  user.approved = true
+  await app.ready()
+  wx.request = options => options.success({ statusCode: 403, data: { code: 'WAREHOUSE_FORBIDDEN', message: '仓库未授权' } })
+  await assert.rejects(require('../app/utils/api').api('/stock/context'), error => error.code === 'WAREHOUSE_FORBIDDEN')
+  assert.equal(app.user.approved, true)
+  assert.equal(app.warehouse, null)
+  assert.deepEqual(app.warehouses, [])
+  assert.equal(routes.at(-1), '/pages/pending/index')
+  assert.ok([...storage.values()].some(value => value.JSESSIONID === 'test-session'))
+})

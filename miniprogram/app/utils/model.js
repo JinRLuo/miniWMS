@@ -7,6 +7,8 @@ function weightParts(value, preference, unit = '斤') {
   const grams = Number((Number(value) * 500).toFixed(6))
   return Math.abs(grams) >= 1000 ? { value: Number((grams / 1000).toFixed(6)), unit: 'kg' } : { value: grams, unit: 'g' }
 }
+const unitPriceText = (value, preference) => value == null ? '未设置' :
+  Number(value).toFixed(2) + (preference === 'GRAM' ? ' 元/500g' : ' 元/斤')
 const unitLabel = preference => preference === 'GRAM' ? '克/千克' : '斤'
 const weight = (value, preference, unit = '斤') => String(weightParts(value, preference, unit).value)
 function weightText(value, preference, unit = '斤') {
@@ -91,6 +93,7 @@ function slotView(slot, preference) {
     amount: weightText(slot.quantity, preference, slot.unit),
     label: slot.code + ' · ' + (slot.productName || '未绑定商品'),
     pieces: pieceText(slot.pieceCount),
+    unitPriceLabel: unitPriceText(slot.unitPrice, preference),
   })
 }
-module.exports = { pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView }
+module.exports = { unitPriceText, pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView }

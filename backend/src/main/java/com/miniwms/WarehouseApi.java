@@ -71,8 +71,19 @@ class WarehouseApi {
         return accounts.save(id, form, user.id());
     }
 
+    @DeleteMapping("/admin/users/{id}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    void deleteUser(@PathVariable long id, @AuthenticationPrincipal Accounts.Principal user) {
+        accounts.delete(id, user.id());
+    }
+
     @GetMapping("/warehouses")
-    List<Warehouses.Warehouse> warehouses() { return warehouses.list(); }
+    List<Warehouses.Warehouse> warehouses(@AuthenticationPrincipal Accounts.Principal user) {
+        return warehouses.list().stream().filter(w -> user.warehouseIds().contains(w.id())).toList();
+    }
+
+    @GetMapping("/admin/warehouses")
+    List<Warehouses.Warehouse> allWarehouses() { return warehouses.list(); }
 
     @GetMapping("/products")
     List<Catalog.Product> products(@RequestParam(defaultValue="1") long warehouseId) { return catalog.products(warehouseId); }
@@ -89,6 +100,13 @@ class WarehouseApi {
                                 @AuthenticationPrincipal Accounts.Principal user) {
         requireWarehouseForm(warehouseId, form.warehouseId());
         return catalog.saveProduct(id, form, user.id());
+    }
+
+    @DeleteMapping("/products/{id}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    void deleteProduct(@PathVariable long id, @RequestParam(defaultValue="1") long warehouseId,
+                       @AuthenticationPrincipal Accounts.Principal user) {
+        catalog.deleteProduct(id, user.id(), warehouseId);
     }
 
     @GetMapping("/shelves")
@@ -145,10 +163,16 @@ class WarehouseApi {
     }
 
     @GetMapping("/slots/resolve/{token}")
-    WarehouseDb.Slot resolve(@PathVariable UUID token) { return db.resolve(token); }
+    WarehouseDb.Slot resolve(@PathVariable UUID token, @AuthenticationPrincipal Accounts.Principal user) {
+        var slot = db.resolve(token);
+        db.requireWarehouseAccess(user.id(), slot.warehouseId());
+        return slot;
+    }
 
     @GetMapping("/slots/{id}/qrcode")
-    ResponseEntity<byte[]> qr(@PathVariable long id, HttpServletRequest request) throws Exception {
+    ResponseEntity<byte[]> qr(@PathVariable long id, HttpServletRequest request,
+                              @AuthenticationPrincipal Accounts.Principal user) throws Exception {
+        db.requireWarehouseAccess(user.id(), db.slot(id).warehouseId());
         var token = db.one("SELECT qr_token FROM shelf_slots WHERE id=? AND deleted=FALSE", (r, n) -> r.getString(1), "库位不存在或已删除", id);
         UriComponentsBuilder uri = publicUrl.isBlank()
                 ? UriComponentsBuilder.newInstance().scheme(request.getScheme()).host(request.getServerName())

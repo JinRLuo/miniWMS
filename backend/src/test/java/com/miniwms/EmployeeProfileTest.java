@@ -49,6 +49,8 @@ class EmployeeProfileTest {
     void aWebSessionCannotSkipEmployeeNameSetupAndMiniProgramKeepsWechatAccess() throws Exception {
         var mini = login();
         var user = me(mini);
+        accounts.save(user.id(), new Accounts.Form(user.username(), user.displayName(), user.role(), true, null, true,
+                List.of(1L)), accounts.findByUsername("admin").id());
         // The web confirmation endpoint issues this server-side session marker.
         var browser = login();
         browser.setAttribute(Security.LOGIN_CHANNEL, Security.WEB);

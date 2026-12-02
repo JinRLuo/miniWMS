@@ -18,17 +18,21 @@ import org.springframework.transaction.annotation.Transactional;
 class Accounts {
     enum Role { ADMIN, OPERATOR }
     record View(long id, String username, String displayName, Role role, boolean active,
-                boolean approved, String phone, boolean wechatBound, boolean employeeNameSet) {}
+                boolean approved, String phone, boolean wechatBound, boolean employeeNameSet, List<Long> warehouseIds) {}
     record Profile(@NotBlank @Size(max=100) String displayName) {}
     record Form(@NotBlank @Pattern(regexp="[A-Za-z0-9._-]{2,64}") String username,
                 @NotBlank @Size(max=100) String displayName, @NotNull Role role, @NotNull Boolean active,
-                @Size(min=12, max=72) String password, Boolean approved) {
+                @Size(min=12, max=72) String password, Boolean approved,
+                @Size(max=1000) List<@NotNull @Positive Long> warehouseIds) {
         Form(String username, String displayName, Role role, Boolean active, String password) {
-            this(username, displayName, role, active, password, null);
+            this(username, displayName, role, active, password, null, null);
+        }
+        Form(String username, String displayName, Role role, Boolean active, String password, Boolean approved) {
+            this(username, displayName, role, active, password, approved, null);
         }
     }
     record Principal(long id, String username, String displayName, String passwordHash, Role role, boolean active,
-                     boolean approved, String phone, boolean wechatBound, boolean employeeNameSet)
+                     boolean approved, String phone, boolean wechatBound, boolean employeeNameSet, List<Long> warehouseIds)
             implements UserDetails {
         @Override public String getUsername() { return username; }
         @Override public String getPassword() { return passwordHash; }
@@ -37,13 +41,13 @@ class Accounts {
             return List.of(new SimpleGrantedAuthority("ROLE_" + (approved ? role : "PENDING")));
         }
 
-        View view() { return new View(id, username, displayName, role, active, approved, phone, wechatBound, employeeNameSet); }
+        View view() { return new View(id, username, displayName, role, active, approved, phone, wechatBound, employeeNameSet, warehouseIds); }
     }
 
-    private static final RowMapper<Principal> USER = (r, n) -> new Principal(
+    private final RowMapper<Principal> USER = (r, n) -> new Principal(
             r.getLong("id"), r.getString("username"), r.getString("display_name"),
             r.getString("password_hash"), Role.valueOf(r.getString("role")), r.getBoolean("active"),
-            r.getBoolean("approved"), r.getString("phone"), "WECHAT".equals(r.getString("login_provider")), r.getBoolean("employee_name_set"));
+            r.getBoolean("approved"), r.getString("phone"), "WECHAT".equals(r.getString("login_provider")), r.getBoolean("employee_name_set"), warehouseIds(r.getLong("id")));
 
     private final WarehouseDb db;
     private final PasswordEncoder encoder;
@@ -63,7 +67,12 @@ class Accounts {
     }
 
     List<View> list() {
-        return db.jdbc.query("SELECT * FROM users ORDER BY id", USER).stream().map(Principal::view).toList();
+        return db.jdbc.query("SELECT * FROM users WHERE deleted=FALSE ORDER BY id", USER).stream().map(Principal::view).toList();
+    }
+
+    private List<Long> warehouseIds(long userId) {
+        return db.jdbc.query("SELECT warehouse_id FROM user_warehouses WHERE user_id=? ORDER BY warehouse_id",
+                (r, n) -> r.getLong(1), userId);
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -91,13 +100,7 @@ class Accounts {
             userId = db.insert("INSERT INTO users(username, display_name, password_hash, role, active, approved) VALUES(?,?,?,?,?,?)",
                     username, form.displayName().trim(), password, form.role().name(), form.active(), form.approved() == null || form.approved());
         } else {
-            for (long locked : java.util.stream.LongStream.of(actor, id).distinct().sorted().toArray()) {
-                db.one("SELECT id FROM users WHERE id=? FOR UPDATE", (r, n) -> r.getLong(1), "账号不存在", locked);
-            }
-            var administrator = find(actor);
-            if (!administrator.active() || !administrator.approved() || administrator.role() != Role.ADMIN) {
-                throw ApiError.conflict("账号权限已变更");
-            }
+            lockForManagement(actor, id);
             var current = find(id);
             if (id == actor && (!form.active() || Boolean.FALSE.equals(form.approved()) || form.role() != Role.ADMIN)) {
                 throw ApiError.conflict("当前管理员账号必须保持启用及管理员权限");
@@ -108,17 +111,46 @@ class Accounts {
                     form.role().name(), form.active(), form.approved() == null ? current.approved() : form.approved(), id);
             userId = id;
         }
+        if (form.warehouseIds() != null) {
+            var requested = form.warehouseIds().stream().distinct().sorted().toList();
+            var available = db.jdbc.query("SELECT id FROM warehouses", (r, n) -> r.getLong(1));
+            if (!available.containsAll(requested)) throw ApiError.bad("所选仓库不存在，请刷新后重新选择");
+            db.jdbc.update("DELETE FROM user_warehouses WHERE user_id=?", userId);
+            for (long warehouseId : requested)
+                db.jdbc.update("INSERT INTO user_warehouses(user_id,warehouse_id) VALUES(?,?)", userId, warehouseId);
+        }
         db.audit(actor, id == null ? "USER_CREATE" : "USER_EDIT", userId);
         return find(userId).view();
+    }
+
+    private void lockForManagement(long actor, long target) {
+        for (long id : java.util.stream.LongStream.of(actor, target).distinct().sorted().toArray()) {
+            db.one("SELECT id FROM users WHERE id=? AND deleted=FALSE FOR UPDATE",
+                    (r, n) -> r.getLong(1), "账号不存在或已删除", id);
+        }
+        var administrator = find(actor);
+        if (!administrator.active() || !administrator.approved() || administrator.role() != Role.ADMIN)
+            throw ApiError.conflict("账号权限已变更");
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void delete(long id, long actor) {
+        lockForManagement(actor, id);
+        if (id == actor) throw ApiError.conflict("无法删除当前登录的管理员账号");
+        db.jdbc.update("UPDATE users SET deleted=TRUE,active=FALSE,approved=FALSE WHERE id=?", id);
+        db.jdbc.update("DELETE FROM user_warehouses WHERE user_id=?", id);
+        db.audit(actor, "USER_DELETE", id);
     }
 
     long initialize(String password) {
         return db.jdbc.query("SELECT id FROM users WHERE role='ADMIN' AND active=TRUE AND approved=TRUE ORDER BY id", (r, n) -> r.getLong(1))
                 .stream().findFirst().orElseGet(() -> {
                     if (password.isBlank()) throw new IllegalStateException("首次启动请设置 WMS_ADMIN_PASSWORD");
-                    return db.insert(
+                    long id = db.insert(
                             "INSERT INTO users(username,display_name,password_hash,role) VALUES('admin',?,?,'ADMIN')",
                             "仓库管理员", hash(password));
+                    db.jdbc.update("INSERT INTO user_warehouses(user_id,warehouse_id) SELECT ?,id FROM warehouses", id);
+                    return id;
                 });
     }
 

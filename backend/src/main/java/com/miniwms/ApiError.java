@@ -14,6 +14,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 class ApiError {
+    static class WarehouseAccessDenied extends ResponseStatusException {
+        WarehouseAccessDenied() { super(HttpStatus.FORBIDDEN, "没有该仓库的访问权限，请联系管理员授权"); }
+    }
+
     static ResponseStatusException bad(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
@@ -28,6 +32,8 @@ class ApiError {
 
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Map<String, String>> status(ResponseStatusException error) {
+        if (error instanceof WarehouseAccessDenied)
+            return ResponseEntity.status(error.getStatusCode()).body(Map.of("code", "WAREHOUSE_FORBIDDEN", "message", error.getReason()));
         return ResponseEntity.status(error.getStatusCode()).body(Map.of("message", error.getReason()));
     }
 

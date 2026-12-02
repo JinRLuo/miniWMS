@@ -20,6 +20,7 @@ export interface Account {
   phone: string | null
   wechatBound: boolean
   employeeNameSet: boolean
+  warehouseIds: number[]
 }
 export interface Product {
   id: number
@@ -39,6 +40,7 @@ export interface Product {
   headCount: number | null
   pieceCount: number | null
   specificationLocked: boolean
+  unitPrice: number | null
 }
 export interface Shelf {
   id: number
@@ -61,15 +63,16 @@ export interface Slot {
   quantity: number
   active: boolean
   productActive: boolean
+  unitPrice: number | null
   warehouseId: number
   cellNo: number
   variety: string | null
   headCount: number | null
   pieceCount: number | null
 }
-export type ProductChoice = Pick<Product, 'id' | 'sku' | 'name' | 'active' | 'variety' | 'headCount'>
+export type ProductChoice = Pick<Product, 'id' | 'sku' | 'name' | 'active' | 'variety' | 'headCount'> & { deleted?: boolean }
 export type SlotChoice = Pick<Slot, 'id' | 'code' | 'active'>
-export interface OperatorChoice { id: number; displayName: string; active: boolean }
+export interface OperatorChoice { id: number; displayName: string; active: boolean; deleted: boolean }
 export interface StockWorkspace {
   locations: Slot[]
   historyProducts: ProductChoice[]

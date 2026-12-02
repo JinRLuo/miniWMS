@@ -1,0 +1,2 @@
+ALTER TABLE users ADD COLUMN deleted BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD CONSTRAINT deleted_user_inactive CHECK (deleted = FALSE OR active = FALSE);

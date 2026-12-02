@@ -103,3 +103,34 @@ test('snack history uses product selection and clears another warehouse filters'
   assert.equal(requests.at(-1).searchParams.get('warehouseId'), '1')
   assert.ok(!requests.at(-1).searchParams.has('headCount'))
 })
+
+test('an approved account without warehouse grants stays on the authorization page', async () => {
+  wx.request = options => {
+    const path = new URL(options.url).pathname
+    const data = path.endsWith('/warehouses') ? [] : { weightUnit: 'GRAM' }
+    options.success({ statusCode: 200, data })
+  }
+  await app.loadSettings()
+  assert.deepEqual(app.warehouses, [])
+  assert.equal(app.warehouse, null)
+  assert.equal(app.user.approved, true)
+  assert.equal(app.destination(), '/pages/pending/index')
+  app.refreshAccess = async () => app.user
+  const page = loadPage('pages/pending/index')
+  await page.refresh()
+  assert.equal(page.data.accountId, 5)
+  assert.deepEqual(routes, [])
+})
+
+test('revoked warehouse selections fall back to an authorized warehouse and cannot be selected again', async () => {
+  app.selectWarehouse(9)
+  wx.request = options => {
+    const path = new URL(options.url).pathname
+    const data = path.endsWith('/warehouses') ? [warehouses[0]] : { weightUnit: 'JIN' }
+    options.success({ statusCode: 200, data })
+  }
+  await app.loadSettings()
+  assert.deepEqual(app.warehouses.map(item => item.id), [1])
+  assert.equal(app.warehouse.id, 1)
+  assert.throws(() => app.selectWarehouse(9), /不可用/)
+})

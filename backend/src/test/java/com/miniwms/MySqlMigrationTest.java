@@ -106,6 +106,9 @@ class MySqlMigrationTest {
             try (var r=s.executeQuery("SELECT name FROM warehouses WHERE id=1")) {
                 assertThat(r.next()).isTrue(); assertThat(r.getString(1)).isEqualTo("零食仓库");
             }
+            try (var r=s.executeQuery("SELECT deleted,unit_price FROM products WHERE id=1")) {
+                assertThat(r.next()).isTrue(); assertThat(r.getBoolean(1)).isFalse(); assertThat(r.getBigDecimal(2)).isNull();
+            }
             s.execute("INSERT INTO warehouses(id,name,type) VALUES(3,'半成品仓库','GENERAL')");
             try (var r=s.executeQuery("SELECT s.id,s.code,s.qr_token,s.cell_no,h.warehouse_id,p.warehouse_id,i.quantity FROM shelf_slots s JOIN shelves h ON h.id=s.shelf_id JOIN products p ON p.id=s.product_id JOIN inventory i ON i.slot_id=s.id")) {
                 assertThat(r.next()).isTrue();
@@ -141,6 +144,11 @@ class MySqlMigrationTest {
                 assertThat(r.getBoolean(4)).isFalse(); assertThat(r.getString(5)).isEqualTo("员工");
             }
             s.execute("INSERT INTO users(id,username,display_name,password_hash,role,approved,login_provider) VALUES(2,'wx-a','微信A','hash','OPERATOR',FALSE,'WECHAT'),(3,'wx-b','微信B','hash','OPERATOR',FALSE,'WECHAT')");
+            try (var r=s.executeQuery("SELECT user_id,warehouse_id FROM user_warehouses ORDER BY user_id,warehouse_id")) {
+                assertThat(r.next()).isTrue(); assertThat(r.getLong(1)).isEqualTo(1); assertThat(r.getLong(2)).isEqualTo(1);
+                assertThat(r.next()).isTrue(); assertThat(r.getLong(1)).isEqualTo(1); assertThat(r.getLong(2)).isEqualTo(2);
+                assertThat(r.next()).isFalse();
+            }
             s.execute("INSERT INTO wechat_accounts(user_id,app_id,open_id) VALUES(2,'test-app','OpenId'),(3,'test-app','openid')");
             try (var r=s.executeQuery("SELECT COUNT(*) FROM wechat_accounts")) {
                 assertThat(r.next()).isTrue(); assertThat(r.getInt(1)).isEqualTo(2);

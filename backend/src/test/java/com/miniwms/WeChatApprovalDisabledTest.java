@@ -37,12 +37,20 @@ class WeChatApprovalDisabledTest {
     @MockitoBean WeChatClient client;
 
     @Test
-    void newVerifiedUsersHaveOperatorAccessAndCanWriteStockWithoutGainingAdminRights() throws Exception {
+    void newVerifiedUsersNeedWarehouseGrantsEvenWhenAccountApprovalIsAutomatic() throws Exception {
         var result = login(identity());
         var session = (MockHttpSession) result.getRequest().getSession(false);
         var view = json.readTree(result.getResponse().getContentAsByteArray());
         assertThat(view.get("approved").asBoolean()).isTrue();
         assertThat(view.get("role").asText()).isEqualTo("OPERATOR");
+        assertThat(view.get("warehouseIds")).isEmpty();
+        mvc.perform(get("/api/warehouses").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        for (String path : List.of("/api/stock/context", "/api/stock/movements"))
+            mvc.perform(get(path).session(session).param("warehouseId", "1"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("WAREHOUSE_FORBIDDEN"));
+        var user = accounts.find(view.get("id").asLong());
+        accounts.save(user.id(), new Accounts.Form(user.username(), user.displayName(), user.role(), true, null, true,
+                List.of(1L)), accounts.findByUsername("admin").id());
         for (String path : List.of("/api/warehouses", "/api/stock/context", "/api/stock/movements", "/api/auth/preferences"))
             mvc.perform(get(path).servletPath(path).session(session).param("warehouseId", "1"))
                     .andExpect(status().isOk());

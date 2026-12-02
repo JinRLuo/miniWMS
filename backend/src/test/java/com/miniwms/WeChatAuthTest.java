@@ -158,7 +158,7 @@ class WeChatAuthTest {
     }
     private void save(Accounts.Principal user, boolean approved, boolean active, Accounts.Role role, MockHttpSession admin) throws Exception {
         mvc.perform(put("/api/admin/users/" + user.id()).servletPath("/api/admin/users/" + user.id()).session(admin).with(csrf())
-                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(new Accounts.Form(user.username(), user.displayName(), role, active, null, approved))))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(new Accounts.Form(user.username(), user.displayName(), role, active, null, approved, List.of(1L, 2L)))))
                 .andExpect(status().isOk());
     }
 }

@@ -11,8 +11,8 @@ async function guard(page, selected, admin = false) {
     const bar = selected && page.getTabBar && page.getTabBar()
     if (bar) bar.update(selected, app.user && app.user.role)
     await app.ready()
-    if (app.user.approved === false) {
-      app.openPending()
+    if (app.user.approved === false || (selected && !app.warehouse)) {
+      app.openPending(app.user.approved === false)
       return null
     }
     if (admin && app.user.role !== 'ADMIN') {

@@ -22,9 +22,9 @@ Page({
       const varieties = ['全部品种'].concat([...new Set(this._products.map(product => product.variety).filter(Boolean))].sort())
       const slots = [{ id: '', code: '全部' + this.data.slotLabel }].concat(context.historySlots)
       const products = [{ id: '', label: '全部商品' }].concat(this._products.map(product => ({ id: product.id,
-        label: product.sku + ' · ' + product.name + (product.active ? '' : '（已停用）') })))
+        label: product.sku + ' · ' + product.name + (product.deleted ? '（已删除）' : product.active ? '' : '（已停用）') })))
       const operators = [{ id: '', label: '全部操作人' }].concat(admin ? (context.historyOperators || []).map(user => ({
-        id: user.id, label: user.displayName + '（#' + user.id + (user.active ? '' : '，已停用') + '）',
+        id: user.id, label: user.displayName + '（#' + user.id + (user.deleted ? '，已删除' : user.active ? '' : '，已停用') + '）',
       })) : [])
       const initial = app.historySlot
       app.historySlot = null

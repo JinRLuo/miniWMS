@@ -13,6 +13,7 @@
     <view wx:for="{{shown}}" wx:key="id" class="card">
       <view class="row"><text class="section-title">{{tab === 'slot' ? item.code : item.name}}</text><text class="tag {{item.low ? 'out' : ''}}">{{item.low ? '库存预警' : !item.active ? '已停用' : tab === 'slot' && !item.productId ? '未绑定' : '已启用'}}</text></view>
       <view wx:if="{{tab === 'slot'}}" class="muted">{{item.productName || '请在电脑端绑定' + productLabel}}</view>
+      <view wx:if="{{fish && (tab === 'product' || item.productId)}}" class="muted">单价 {{item.unitPriceLabel}}</view>
       <view class="amount">{{item.amount}}<text class="muted" wx:if="{{item.headCount}}">{{item.pieces}}</text></view>
       <view wx:if="{{tab === 'product'}}" class="muted">预警值 {{item.warning}} · {{item.sku}}</view>
       <view wx:if="{{tab === 'slot'}}" class="actions"><button class="secondary" data-id="{{item.id}}" data-mode="IN" bindtap="operation" disabled="{{!item.active || !item.productId || !item.productActive}}">入库</button><button class="secondary" data-id="{{item.id}}" data-mode="OUT" bindtap="operation" disabled="{{!item.active || !item.productId || !item.quantity}}">出库</button><button wx:if="{{fish && item.productId}}" class="secondary" data-id="{{item.id}}" bindtap="count">盘点个数</button><button class="secondary" data-id="{{item.id}}" bindtap="history">记录</button></view>

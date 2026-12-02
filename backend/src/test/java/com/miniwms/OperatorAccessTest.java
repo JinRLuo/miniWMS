@@ -26,6 +26,7 @@ class OperatorAccessTest {
     @Autowired Catalog catalog;
     @Autowired WarehouseDb db;
     @Autowired Stock stock;
+    @Autowired WeChatAccounts wechat;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     private static final String PASSWORD = "operator-access-password";
@@ -144,8 +145,43 @@ class OperatorAccessTest {
         assertThat(csv).contains("ACTOR-SECOND").doesNotContain("ACTOR-FIRST");
     }
 
+    @Test
+    void softDeletionRevokesAccessAndPreservesTheOperatorsHistory() throws Exception {
+        long admin = accounts.findByUsername("admin").id();
+        var employee = operator(admin);
+        var adminSession = login("admin", "test-admin-password");
+        var employeeSession = login(employee.username(), PASSWORD);
+        var cell = fixture(admin);
+        var movement = new Stock.Adjust(UUID.randomUUID(), cell.slot(), cell.product(), 1, "DELETE-HISTORY", null, 1);
+        stock.adjust(employee.id(), Stock.Type.IN, movement, 2);
+
+        String path = "/api/admin/users/" + employee.id();
+        mvc.perform(delete(path).session(employeeSession).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/users/" + admin).session(adminSession).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(delete(path).session(adminSession).with(csrf())).andExpect(status().isNoContent());
+        assertThat(accounts.list()).extracting(Accounts.View::id).doesNotContain(employee.id());
+        assertThat(accounts.find(employee.id()).warehouseIds()).isEmpty();
+        assertThat(db.jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action='USER_DELETE' AND operator_id=? AND target_id=?",
+                Integer.class, admin, employee.id())).isEqualTo(1);
+        mvc.perform(get("/api/auth/me").session(employeeSession)).andExpect(status().isUnauthorized());
+        assertThatThrownBy(() -> wechat.login(new WeChatClient.Identity("test-app", employee.username())))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("403");
+        var restore = new Accounts.Form(employee.username(), employee.displayName(), employee.role(), true, null);
+        mvc.perform(put(path).session(adminSession).with(csrf()).contentType(APPLICATION_JSON)
+                .content(json.writeValueAsBytes(restore))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/stock/movements").session(adminSession).param("warehouseId", "2")
+                        .param("operatorId", String.valueOf(employee.id())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].operator").value(employee.displayName()))
+                .andExpect(jsonPath("$.rows[0].documentNo").value("DELETE-HISTORY"));
+        var context = json.readTree(mvc.perform(get("/api/stock/context").session(adminSession).param("warehouseId", "2"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(context.get("historyOperators")).anyMatch(row -> row.get("id").asLong() == employee.id()
+                && row.get("deleted").asBoolean() && row.get("displayName").asText().equals(employee.displayName()));
+    }
+
     private Accounts.View operator(long admin) {
-        return accounts.save(null,new Accounts.Form("access-"+UUID.randomUUID(),"权限测试",Accounts.Role.OPERATOR,true,PASSWORD),admin);
+        return accounts.save(null,new Accounts.Form("access-"+UUID.randomUUID(),"权限测试",Accounts.Role.OPERATOR,true,PASSWORD, true, java.util.List.of(1L, 2L)),admin);
     }
     private Fixture fixture(long admin) {
         var p=catalog.saveProduct(null,new Catalog.ProductForm("ACL-"+UUID.randomUUID(),"鱼胶",null,null,null,"斤",null,null,true,null,2L,"权限鱼胶",33),admin);

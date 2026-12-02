@@ -95,7 +95,7 @@ class RedisSessionTest {
                 assertThat(updated.get("pieceCount").asInt()).isEqualTo(slot.pieceCount() + 4);
 
                 var operator = accounts.save(null, new Accounts.Form("redis-operator", "Redis 操作员", Accounts.Role.OPERATOR,
-                        true, PASSWORD), admin);
+                        true, PASSWORD, true, java.util.List.of(1L, 2L)), admin);
                 var operatorCookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
                 var operatorClient = HttpClient.newBuilder().cookieHandler(operatorCookies).build();
                 login(operatorClient, operator.username(), PASSWORD);
@@ -114,7 +114,7 @@ class RedisSessionTest {
                 assertThat(get(expiryClient, "/auth/me").statusCode()).isEqualTo(401);
 
                 var profileUser = accounts.save(null, new Accounts.Form("redis-profile-user", "员工测试", Accounts.Role.OPERATOR,
-                        true, PASSWORD), admin);
+                        true, PASSWORD, true, java.util.List.of(1L, 2L)), admin);
                 var passwordCookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
                 var passwordClient = HttpClient.newBuilder().cookieHandler(passwordCookies).build();
                 var staleCookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);

@@ -79,6 +79,7 @@ class Stock {
     public Result adjust(long actor, Type type, Adjust form, long warehouseId) {
         if (type != Type.IN && type != Type.OUT) throw ApiError.bad("出入库类型无效");
         var request = begin(actor, form.requestId(), fingerprint(type, form));
+        db.requireWarehouseAccess(actor, warehouseId);
         Result previous = previous(request.id());
         if (previous != null) {
             db.requireWarehouse(db.historicalSlot(form.slotId()), warehouseId);
@@ -109,6 +110,7 @@ class Stock {
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Result transfer(long actor, Transfer form, long warehouseId) {
         var request = begin(actor, form.requestId(), fingerprint("TRANSFER", form));
+        db.requireWarehouseAccess(actor, warehouseId);
         Result previous = previous(request.id());
         if (previous != null) {
             db.requireWarehouse(db.historicalSlot(form.sourceSlotId()), warehouseId);
@@ -161,6 +163,7 @@ class Stock {
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public WarehouseDb.Slot count(long actor, long slotId, CountForm form, long warehouseId) {
         db.lockActor(actor);
+        db.requireWarehouseAccess(actor, warehouseId);
         db.lockSlot(slotId);
         var slot = db.slot(slotId);
         db.requireWarehouse(slot, warehouseId);
@@ -183,6 +186,7 @@ class Stock {
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Result unbind(long actor, long slotId, Unbind form, long warehouseId) {
         var request = begin(actor, form.requestId(), fingerprint("UNBIND:" + slotId, form));
+        db.requireWarehouseAccess(actor, warehouseId);
         var previous = previous(request.id());
         if (previous != null) {
             db.requireWarehouse(db.historicalSlot(slotId), warehouseId);

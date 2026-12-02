@@ -87,7 +87,7 @@ class UserPreferencesTest {
     }
 
     @Test
-    void varietyLockSurvivesClearingStockButHeadsCanBeCorrectedThroughTheApi() throws Exception {
+    void varietyAndHeadsCanBeCorrectedAfterClearingStockThroughTheApi() throws Exception {
         long admin = accounts.findByUsername("admin").id();
         var product = catalog.saveProduct(null,form("LOCK-"+UUID.randomUUID(),"白花",33,null),admin);
         assertThat(product.specificationLocked()).isFalse();
@@ -104,7 +104,7 @@ class UserPreferencesTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id == " + product.id() + ")].specificationLocked").value(org.hamcrest.Matchers.contains(true)));
         mvc.perform(put("/api/products/"+product.id()).param("warehouseId","2").session(session).with(csrf())
                 .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(form(product.sku(),"白花",40,null))))
-                .andExpect(status().isConflict());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.variety").value("白花"));
         mvc.perform(put("/api/products/"+product.id()).param("warehouseId","2").session(session).with(csrf())
                 .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(form(product.sku(),"黄花",50,"修正头数和备注"))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.specificationLocked").value(true))
@@ -119,7 +119,7 @@ class UserPreferencesTest {
         return new Catalog.ProductForm(sku,"鱼胶",null,null,null,"斤",null,null,true,note,2L,variety,heads);
     }
     private Accounts.View operator(long admin) {
-        return accounts.save(null,new Accounts.Form("pref-"+UUID.randomUUID(),"单位测试",Accounts.Role.OPERATOR,true,PASSWORD),admin);
+        return accounts.save(null,new Accounts.Form("pref-"+UUID.randomUUID(),"单位测试",Accounts.Role.OPERATOR,true,PASSWORD, true, java.util.List.of(1L, 2L)),admin);
     }
     private MockHttpSession login(String username) throws Exception {
         return session(username,PASSWORD);

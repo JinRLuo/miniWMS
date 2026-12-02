@@ -174,7 +174,7 @@ class FishPieceCountTest {
         assertThatThrownBy(() -> inbound("1", 20)).hasMessageContaining("待盘点");
         assertThat(catalog.products(2).stream().filter(p -> p.id() == product.id()).findFirst().orElseThrow().pieceCount()).isNull();
         var count = new Stock.CountForm(product.id(), 143, new BigDecimal("5"), null, "历史期初实际盘点");
-        var operator = accounts.save(null, new Accounts.Form("count-" + UUID.randomUUID(), "盘点权限", Accounts.Role.OPERATOR, true, "test-password"), admin);
+        var operator = accounts.save(null, new Accounts.Form("count-" + UUID.randomUUID(), "盘点权限", Accounts.Role.OPERATOR, true, "test-password", true, java.util.List.of(1L, 2L)), admin);
         mvc.perform(put("/api/slots/" + source + "/piece-count").session(TestSessions.wechat(accounts, db, operator.username()))
                 .with(csrf()).param("warehouseId", "2").contentType(APPLICATION_JSON).content(json.writeValueAsBytes(count)))
                 .andExpect(status().isForbidden());
@@ -194,7 +194,7 @@ class FishPieceCountTest {
     @Test
     void concurrentOutboundsCannotOverdrawPiecesEvenWhenThereIsEnoughWeight() throws Exception {
         inbound("10", 10);
-        var other = accounts.save(null, new Accounts.Form("pieces-" + UUID.randomUUID(), "并发个数", Accounts.Role.OPERATOR, true, "test-password"), admin);
+        var other = accounts.save(null, new Accounts.Form("pieces-" + UUID.randomUUID(), "并发个数", Accounts.Role.OPERATOR, true, "test-password", true, java.util.List.of(1L, 2L)), admin);
         var start = new CountDownLatch(1);
         var executor = Executors.newFixedThreadPool(2);
         try {

@@ -32,7 +32,7 @@ const hasRows = computed(() => tab.value === 'movements' ? movements.value.lengt
 const slotOptions = computed(() => [{ value: '' as const, label: '全部' + slotLabel.value },
   ...props.slots.map(slot => ({ value: slot.id, label: slot.code + (slot.active ? '' : '（已停用）') }))])
 const operatorOptions = computed(() => [{ value: '' as const, label: '全部操作人' },
-  ...props.operators.map(user => ({ value: user.id, label: user.displayName + '（#' + user.id + (user.active ? '' : '，已停用') + '）' }))])
+  ...props.operators.map(user => ({ value: user.id, label: user.displayName + '（#' + user.id + (user.deleted ? '，已删除' : user.active ? '' : '，已停用') + '）' }))])
 
 async function load() {
   const version = ++loadVersion
@@ -84,7 +84,7 @@ onMounted(load)
         <label class="field">结束日期<DateInput v-model="form.to" /></label>
         <FishSpecFilter v-if="warehouse.type === 'FISH_MAW'" v-model:variety="form.variety" v-model:head-count="form.headCount" :products="products" />
         <label v-else class="field">商品<AppSelect v-model="form.productId" label="商品"
-          :options="[{value: '', label: '全部商品'}, ...products.map(p => ({value: p.id, label: p.sku + ' · ' + p.name + (p.active ? '' : '（已停用）')}))]" /></label>
+          :options="[{value: '', label: '全部商品'}, ...products.map(p => ({value: p.id, label: p.sku + ' · ' + p.name + (p.deleted ? '（已删除）' : p.active ? '' : '（已停用）')}))]" /></label>
         <template v-if="tab === 'movements'">
           <label class="field">{{ slotLabel }}<AppSelect v-model="form.slotId" :label="slotLabel" :options="slotOptions" /></label>
           <label class="field">操作类型<AppSelect v-model="form.type" label="操作类型"

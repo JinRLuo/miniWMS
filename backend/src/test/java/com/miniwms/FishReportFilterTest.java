@@ -140,7 +140,7 @@ class FishReportFilterTest {
     @Test
     void filtersPreserveOperatorPermissionsPaginationAndInputValidation() throws Exception {
         String password="test-operator-password";
-        var operator = accounts.save(null,new Accounts.Form("filter-"+UUID.randomUUID(),"筛选操作员",Accounts.Role.OPERATOR,true,password),admin);
+        var operator = accounts.save(null,new Accounts.Form("filter-"+UUID.randomUUID(),"筛选操作员",Accounts.Role.OPERATOR,true,password, true, java.util.List.of(1L, 2L)),admin);
         stock.adjust(operator.id(),Stock.Type.IN,new Stock.Adjust(UUID.randomUUID(),first.source(),first.product().id(),new BigDecimal("0.1"),"OP-FILTER-IN",null, 1),2);
         stock.transfer(operator.id(),new Stock.Transfer(UUID.randomUUID(),first.source(),first.target(),first.product().id(),new BigDecimal("0.1"),null, 1),2);
         MockHttpSession own = login(operator.username(),password);

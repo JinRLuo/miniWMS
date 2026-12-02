@@ -1,6 +1,6 @@
 const { api } = require('../../utils/api')
 const { guard } = require('../../utils/page')
-const { weightText, slotView, pieceText } = require('../../utils/model')
+const { weightText, slotView, pieceText, unitPriceText } = require('../../utils/model')
 Page({
   data: { countSlot: null, countBusy: false, countForm: { pieceCount: '', note: '' }, loading: true, error: '', tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, shown: [], count: 0, hasMore: false },
   countInput(event) { this.setData({ ['countForm.' + event.currentTarget.dataset.field]: event.detail.value }) },
@@ -42,6 +42,7 @@ Page({
         warning: product.warningLevel === null ? '未设置' : weightText(product.warningLevel, preference, product.unit),
         low: product.active && product.warningLevel !== null && product.quantity < product.warningLevel,
         pieces: pieceText(product.pieceCount),
+        unitPriceLabel: unitPriceText(product.unitPrice, preference),
       }))
       this._slots = slots.map(slot => slotView(slot, preference))
       const choices = [{ id: '', name: '全部货架' }].concat(shelves)

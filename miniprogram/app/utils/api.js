@@ -6,6 +6,7 @@ let csrfRequest = null
 let warehouseId = null
 let expired = () => {}
 let pending = () => {}
+let warehouseDenied = () => {}
 let generation = 0
 
 class ApiError extends Error {
@@ -57,6 +58,7 @@ function transport(path, data, method = 'GET', headers = {}, notifyExpired = tru
         if (status === 401 && path !== '/auth/wechat/login') { clearSession(); if (notifyExpired) expired() }
         const code = response.data && response.data.code
         if (status === 403 && code === 'ACCOUNT_PENDING') pending()
+        if (status === 403 && code === 'WAREHOUSE_FORBIDDEN') warehouseDenied()
         const message = path === '/auth/wechat/login' && status === 401
           ? '微信登录服务尚未就绪，请联系管理员更新后端服务'
           : response.data && response.data.message || '请求失败（' + status + '）'
@@ -102,4 +104,5 @@ module.exports = {
   setWarehouse(id) { warehouseId = id },
   onExpired(handler) { expired = handler },
   onPending(handler) { pending = handler },
+  onWarehouseDenied(handler) { warehouseDenied = handler },
 }

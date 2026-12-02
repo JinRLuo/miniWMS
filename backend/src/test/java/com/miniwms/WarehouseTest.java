@@ -301,15 +301,17 @@ class WarehouseTest {
     }
 
     @Test
-    void fishShelvesHaveVariableCellsAndStockedVarietiesCannotBeRewritten() {
+    void fishShelvesHaveVariableCellsAndStockedVarietiesCanBeRenamed() {
         var f = fishFixture();
         assertThat(f.slots()).hasSize(5);
         assertThat(f.slots().stream().filter(s -> s.layerNo() == 1)).hasSize(2);
         assertThat(f.slots().stream().filter(s -> s.layerNo() == 2)).hasSize(3);
         stock.adjust(admin.id(), Stock.Type.IN, new Stock.Adjust(UUID.randomUUID(), f.slots().get(0).id(), f.product().id(), 1, null, null, 10), 2);
-        assertThatThrownBy(() -> catalog.saveProduct(f.product().id(), new Catalog.ProductForm(f.product().sku(), "鱼胶", null,
-                null, null, "斤", null, null, true, null, 2L, "黄花", 50), admin.id()))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("已有库存流水");
+        var updated = catalog.saveProduct(f.product().id(), new Catalog.ProductForm(f.product().sku(), "鱼胶", null,
+                null, null, "斤", null, null, true, null, 2L, "黄花", 50), admin.id());
+        assertThat(updated.variety()).isEqualTo("黄花");
+        assertThat(db.slot(f.slots().get(0).id()).quantity()).isEqualByComparingTo("1");
+        assertThat(db.slot(f.slots().get(0).id()).pieceCount()).isEqualTo(10);
         assertThatThrownBy(() -> catalog.saveSlot(f.slots().get(0).id(), new Catalog.SlotForm(null, true), admin.id(), 2))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("先解绑");
     }
@@ -341,7 +343,7 @@ class WarehouseTest {
 
     private Accounts.View operator() {
         return accounts.save(null, new Accounts.Form("user-" + UUID.randomUUID(), "测试员工", Accounts.Role.OPERATOR,
-                true, OPERATOR_PASSWORD), admin.id());
+                true, OPERATOR_PASSWORD, true, java.util.List.of(1L, 2L)), admin.id());
     }
 
     private Fixture fixture() {

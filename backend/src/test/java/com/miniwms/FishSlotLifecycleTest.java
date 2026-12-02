@@ -112,7 +112,7 @@ class FishSlotLifecycleTest {
         assertThatThrownBy(() -> stock.unbind(admin, slot, unbindForm(), 1)).hasMessageContaining("不属于当前仓库");
         assertThatThrownBy(() -> catalog.deleteSlot(slot, admin, 2)).hasMessageContaining("请先解绑");
         assertThatThrownBy(() -> catalog.saveSlot(slot, new Catalog.SlotForm(product.id(), false), admin, 2)).hasMessageContaining("无需停用");
-        var operator = accounts.save(null, new Accounts.Form("life-op-" + UUID.randomUUID(), "操作员", Accounts.Role.OPERATOR, true, "test-password"), admin);
+        var operator = accounts.save(null, new Accounts.Form("life-op-" + UUID.randomUUID(), "操作员", Accounts.Role.OPERATOR, true, "test-password", true, java.util.List.of(1L, 2L)), admin);
         var own = TestSessions.wechat(accounts, db, operator.username());
         mvc.perform(post("/api/slots/" + slot + "/unbind").session(own).with(csrf()).param("warehouseId","2")
                 .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(unbindForm()))).andExpect(status().isForbidden());
@@ -164,7 +164,7 @@ class FishSlotLifecycleTest {
     void unbindAndConcurrentInboundCannotLoseOrDoubleShipInventory() throws Exception {
         inbound("5", 50);
         var form = unbindForm();
-        var operator = accounts.save(null, new Accounts.Form("life-race-" + UUID.randomUUID(), "并发操作员", Accounts.Role.OPERATOR, true, "test-password"), admin);
+        var operator = accounts.save(null, new Accounts.Form("life-race-" + UUID.randomUUID(), "并发操作员", Accounts.Role.OPERATOR, true, "test-password", true, java.util.List.of(1L, 2L)), admin);
         var executor = Executors.newFixedThreadPool(2);
         var start = new CountDownLatch(1);
         try {

@@ -43,3 +43,29 @@ test('switching warehouses invalidates an open physical count before it can subm
   assert.equal(page.data.countSlot, null)
   assert.match(page.data.error, /仓库已切换/)
 })
+
+test('fish unit prices appear in both slot and product inventory and use the same 500g base in metric mode', async () => {
+  app.preferences.weightUnit = 'GRAM'
+  wx.request = options => {
+    let data
+    if (options.url.includes('/products')) data = [{ id: 7, name: '白花', quantity: 5, pieceCount: 100, unit: '斤', unitPrice: 128.5, headCount: 33 }]
+    else if (options.url.includes('/slots')) data = [{ ...slot, unitPrice: 128.5 }]
+    else if (options.url.includes('/shelves')) data = []
+    else assert.fail('unexpected request')
+    options.success({ statusCode: 200, data })
+  }
+  const page = loadPage('pages/inventory/index.js')
+  await page.load()
+  assert.equal(page.data.shown[0].unitPriceLabel, '128.50 元/500g')
+  assert.equal(page.data.shown[0].amount, '2.5 kg')
+  page.tab({ currentTarget: { dataset: { tab: 'product' } } })
+  assert.equal(page.data.shown[0].unitPriceLabel, '128.50 元/500g')
+  app.preferences.weightUnit = 'JIN'
+  await page.load()
+  assert.equal(page.data.shown[0].unitPriceLabel, '128.50 元/斤')
+  page.tab({ currentTarget: { dataset: { tab: 'slot' } } })
+  assert.equal(page.data.shown[0].unitPriceLabel, '128.50 元/斤')
+  const { unitPriceText } = require('../app/utils/model')
+  assert.equal(unitPriceText(null, 'JIN'), '未设置')
+  assert.equal(unitPriceText(0, 'GRAM'), '0.00 元/500g')
+})

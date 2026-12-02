@@ -21,7 +21,7 @@ async function csrfToken() {
 }
 
 export async function api<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-  if (!path.startsWith('/auth/') && path !== '/warehouses') path += (path.includes('?') ? '&' : '?') + 'warehouseId=' + warehouseId
+  if (!path.startsWith('/auth/') && !path.startsWith('/admin/') && path !== '/warehouses') path += (path.includes('?') ? '&' : '?') + 'warehouseId=' + warehouseId
   const headers = new Headers({ Accept: 'application/json' })
   let encoded: BodyInit | undefined
   if (method !== 'GET') headers.set('X-XSRF-TOKEN', await csrfToken())
@@ -45,6 +45,7 @@ export async function api<T>(path: string, body?: unknown, method = body === und
     }
     if (response.status === 403 && data.code === 'ACCOUNT_PENDING') window.dispatchEvent(new Event('wms:account-pending'))
     if (response.status === 403 && data.code === 'EMPLOYEE_NAME_REQUIRED') window.dispatchEvent(new Event('wms:employee-name-required'))
+    if (response.status === 403 && data.code === 'WAREHOUSE_FORBIDDEN') window.dispatchEvent(new Event('wms:warehouse-forbidden'))
     throw new ApiError(response.status, data.message || '请求失败（' + response.status + '）', data.code)
   }
   return response.status === 204 ? undefined as T : await response.json() as T

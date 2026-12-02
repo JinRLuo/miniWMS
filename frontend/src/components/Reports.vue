@@ -2,14 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { Search } from 'lucide-vue-next'
 import { api, errorMessage, params } from '../api'
-import { pieceText, type Product, type ProductStats, type Slot, type Trend, type Warehouse } from '../model'
+import { pieceText, type ProductChoice, type ProductStats, type Slot, type Trend, type Warehouse } from '../model'
 import TrendChart from './TrendChart.vue'
 import FishSpecFilter from './FishSpecFilter.vue'
 import AppSelect from './AppSelect.vue'
 import DateInput from './DateInput.vue'
 import { useWeight } from '../weight'
 
-const props = defineProps<{ slots: Slot[]; today: string; warehouse: Warehouse; units: string[]; catalog: Product[] }>()
+const props = defineProps<{ slots: Slot[]; today: string; warehouse: Warehouse; units: string[]; catalog: ProductChoice[] }>()
 const { weightText, displayUnit } = useWeight()
 const defaultFrom = new Date(Date.parse(props.today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0, 10)
 const from = ref(defaultFrom)

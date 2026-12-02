@@ -1,4 +1,4 @@
-const { api, restoreSession, clearSession, setWarehouse, onExpired, onPending } = require('./utils/api')
+const { api, restoreSession, clearSession, setWarehouse, onExpired, onPending, onWarehouseDenied } = require('./utils/api')
 const { entryToken } = require('./utils/model')
 const { baseUrl } = require('./config')
 const pendingStore = require('./utils/pending')
@@ -16,6 +16,7 @@ App({
   onLaunch() {
     onExpired(() => this.expire())
     onPending(() => this.openPending())
+    onWarehouseDenied(() => this.openPending(false))
   },
   onShow(options) {
     if (!this._initializing) this._ready = null
@@ -31,7 +32,7 @@ App({
       const token = entryToken(options)
       if (token) {
         this.operation = { token, mode: 'IN' }
-        if (this.user && this.user.approved !== false) wx.switchTab({ url: '/pages/operations/index' })
+        if (this.user && this.user.approved !== false && this.warehouse) wx.switchTab({ url: '/pages/operations/index' })
       }
     } catch (error) { this.entryError = error.message }
   },
@@ -52,7 +53,7 @@ App({
           try { await this.loadSettings() }
           catch (error) { if (error.code !== 'ACCOUNT_PENDING') throw error }
         }
-        else { this.warehouse = null; setWarehouse(null) }
+        else { this.warehouse = null; this.warehouses = []; setWarehouse(null) }
         return this.user
       })().catch(error => {
         if (this._ready === request) this._ready = null
@@ -67,11 +68,10 @@ App({
     const pending = pendingStore.read(this.user.id)
     const selected = pending ? pending.warehouseId : this.warehouse && this.warehouse.id || wx.getStorageSync(warehouseKey(this.user.id))
     const warehouse = warehouses.find(item => item.id === selected) || warehouses.find(item => item.type === 'FISH_MAW') || warehouses[0]
-    if (!warehouse) throw new Error('当前没有可用仓库，请联系管理员')
     this.warehouses = warehouses
-    this.warehouse = warehouse
+    this.warehouse = warehouse || null
     this.preferences = preferences
-    setWarehouse(warehouse.id)
+    setWarehouse(warehouse ? warehouse.id : null)
   },
   selectWarehouse(id) {
     const warehouse = this.warehouses.find(item => item.id === Number(id))
@@ -96,7 +96,7 @@ App({
   },
   async authenticate() {
     clearSession()
-    this.user = null; this.warehouse = null; this.preferences = { weightUnit: 'JIN' }
+    this.user = null; this.warehouse = null; this.warehouses = []; this.preferences = { weightUnit: 'JIN' }
     const loginCode = await new Promise((resolve, reject) => wx.login({
       success(result) { result.code ? resolve(result.code) : reject(new Error('未获得微信登录凭证，请重试')) },
       fail() { reject(new Error('微信登录失败，请稍后重试')) },
@@ -107,15 +107,16 @@ App({
   destination() {
     return this.user && this.user.approved === false ? '/pages/pending/index' :
       this.webLoginTicket ? '/pages/web-login/index' :
+      !this.warehouse ? '/pages/pending/index' :
       this.operation ? '/pages/operations/index' : '/pages/home/index'
   },
   async refreshAccess() {
     if (!this._initializing) this._ready = null
     return this.ready()
   },
-  openPending() {
-    if (this.user) this.user.approved = false
-    this.warehouse = null; this._ready = null
+  openPending(accountPending = true) {
+    if (this.user && accountPending) this.user.approved = false
+    this.warehouse = null; this.warehouses = []; this._ready = null
     setWarehouse(null)
     const pages = getCurrentPages()
     if (!pages.length || pages[pages.length - 1].route !== 'pages/pending/index') {
@@ -123,7 +124,7 @@ App({
     }
   },
   expire() {
-    this.user = null; this.warehouse = null; this.preferences = { weightUnit: 'JIN' }; this._ready = null
+    this.user = null; this.warehouse = null; this.warehouses = []; this.preferences = { weightUnit: 'JIN' }; this._ready = null
     setWarehouse(null)
     const pages = getCurrentPages()
     if (!pages.length || pages[pages.length - 1].route !== 'pages/login/index') {

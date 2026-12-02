@@ -24,12 +24,12 @@ class WarehouseDb {
     record Slot(long id, long shelfId, String shelfCode, String code, int layerNo,
                 Long productId, String sku, String productName, String unit, String specification,
                 BigDecimal quantity, boolean active, boolean productActive, long warehouseId, int cellNo,
-                String variety, BigDecimal headCount, Integer pieceCount) {}
+                String variety, BigDecimal headCount, Integer pieceCount, BigDecimal unitPrice) {}
 
     static final String SLOT_VIEW = """
         SELECT s.id, s.shelf_id, h.code AS shelf_code, s.code, s.layer_no, s.product_id,
                p.sku, p.name AS product_name, p.unit, p.specification, i.quantity, CASE WHEN p.head_count IS NULL THEN NULL ELSE i.piece_count END AS piece_count,
-               s.active, p.active AS product_active, h.warehouse_id, s.cell_no, p.variety, p.head_count
+               s.active, p.active AS product_active, h.warehouse_id, s.cell_no, p.variety, p.head_count, p.unit_price
         FROM shelf_slots s JOIN shelves h ON h.id=s.shelf_id JOIN inventory i ON i.slot_id=s.id
         LEFT JOIN products p ON p.id=s.product_id
         """;
@@ -39,7 +39,7 @@ class WarehouseDb {
             r.getInt("layer_no"), r.getObject("product_id", Long.class), r.getString("sku"),
             r.getString("product_name"), r.getString("unit"), r.getString("specification"),
             r.getBigDecimal("quantity"), r.getBoolean("active"), r.getBoolean("product_active"),
-            r.getLong("warehouse_id"), r.getInt("cell_no"), r.getString("variety"), Catalog.decimal(r.getBigDecimal("head_count")), r.getObject("piece_count", Integer.class));
+            r.getLong("warehouse_id"), r.getInt("cell_no"), r.getString("variety"), Catalog.decimal(r.getBigDecimal("head_count")), r.getObject("piece_count", Integer.class), r.getBigDecimal("unit_price"));
 
     Timestamp now() {
         return Timestamp.from(Instant.now(clock));
@@ -98,13 +98,18 @@ class WarehouseDb {
         if (!state[1]) throw ApiError.conflict("账号尚未授权，请联系管理员");
     }
 
+    void requireWarehouseAccess(long userId, long warehouseId) {
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM user_warehouses WHERE user_id=? AND warehouse_id=?",
+                Integer.class, userId, warehouseId) == 0) throw new ApiError.WarehouseAccessDenied();
+    }
+
     void lockSlot(long id) {
         one("SELECT id FROM shelf_slots WHERE id=? AND deleted=FALSE FOR UPDATE", (r, n) -> r.getLong(1), "库位不存在或已删除", id);
     }
 
     boolean lockProduct(long id) {
-        return one("SELECT active FROM products WHERE id=? FOR UPDATE",
-                (r, n) -> r.getBoolean(1), "商品不存在", id);
+        return one("SELECT active FROM products WHERE id=? AND deleted=FALSE FOR UPDATE",
+                (r, n) -> r.getBoolean(1), "商品不存在或已删除", id);
     }
 
     void audit(long actor, String action, long target) {

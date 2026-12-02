@@ -16,6 +16,7 @@ import { weightUnitKey, type Preferences } from './weight'
 import { showTransfers } from './features'
 
 const warehouses = ref<WarehouseInfo[]>([])
+const warehouseAccessLoaded = ref(false)
 const warehouseId = ref(2)
 const warehouse = computed(() => warehouses.value.find(w => w.id === warehouseId.value) ?? { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' as const })
 const fish = computed(() => warehouse.value.type === 'FISH_MAW')
@@ -57,12 +58,15 @@ const error = ref('')
 const dataError = ref('')
 const stockLocked = ref(false)
 let loadVersion = 0
+let recoveringAccess = false
 
 const title = computed(() => fish.value && page.value === 'products' ? '鱼胶规格' : navItems.find(item => item.id === page.value)?.name ?? '工作台')
 const isAdmin = computed(() => user.value?.role === 'ADMIN')
 const operatorPages = new Set(['dashboard', 'operations', 'history', 'settings'])
-const navigation = computed(() => navItems.filter(item => isAdmin.value || operatorPages.has(item.id)))
-const mobileNavigation = computed(() => mobileItems.filter(item => isAdmin.value || operatorPages.has(item.id)))
+const allowedPage = (id: string) => (isAdmin.value || operatorPages.has(id)) &&
+  (!warehouseAccessLoaded.value || warehouses.value.length > 0 || id === 'settings' || id === 'users')
+const navigation = computed(() => navItems.filter(item => allowedPage(item.id)))
+const mobileNavigation = computed(() => mobileItems.filter(item => allowedPage(item.id)))
 
 function readLocation() {
   const currentUrl = new URL(location.href)
@@ -119,25 +123,38 @@ async function prepareWarehouse() {
   if (!user.value || !user.value.employeeNameSet || user.value.approved === false) return
   const [available, settings] = await Promise.all([api<WarehouseInfo[]>('/warehouses'), api<Preferences>('/auth/preferences')])
   warehouses.value = available
-  if (!available.length) throw new Error('当前没有可用仓库，请联系管理员')
+  warehouseAccessLoaded.value = true
+  preferences.value = settings
+  if (!available.length) {
+    clearWorkspace()
+    return
+  }
   if (!available.some(w => w.id === warehouseId.value)) {
     warehouseId.value = (available.find(w => w.type === 'FISH_MAW') ?? available[0]).id
     setWarehouse(warehouseId.value)
     localStorage.setItem('wms:warehouse', String(warehouseId.value))
     history.replaceState({}, '', url(page.value))
   }
-  preferences.value = settings
   let qrError = ''
   if (token.value) {
-    const slot = await api<Slot>('/slots/resolve/' + token.value)
-    if (warehouses.value.some(w => w.id === slot.warehouseId)) {
-      warehouseId.value = slot.warehouseId
-      setWarehouse(slot.warehouseId)
-      localStorage.setItem('wms:warehouse', String(slot.warehouseId))
-    } else {
+    let slot: Slot | undefined
+    try { slot = await api<Slot>('/slots/resolve/' + token.value) }
+    catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'WAREHOUSE_FORBIDDEN') throw e
+      qrError = e.message
       token.value = null
       history.replaceState({}, '', url('operations'))
-      qrError = '该二维码对应的仓库不可用，请选择可用仓库。'
+    }
+    if (slot) {
+      if (warehouses.value.some(w => w.id === slot.warehouseId)) {
+        warehouseId.value = slot.warehouseId
+        setWarehouse(slot.warehouseId)
+        localStorage.setItem('wms:warehouse', String(slot.warehouseId))
+      } else {
+        token.value = null
+        history.replaceState({}, '', url('operations'))
+        qrError = '该二维码对应的仓库不可用，请选择可用仓库。'
+      }
     }
   }
   await refresh()
@@ -172,6 +189,7 @@ function expired() {
   if (!user.value) return
   loadVersion++
   user.value = undefined
+  warehouses.value = []; warehouseAccessLoaded.value = false
   preferences.value = { weightUnit: 'JIN' }
   summary.value = undefined
   workspaceReady.value = false
@@ -180,6 +198,22 @@ function expired() {
   shelves.value = []
   slots.value = []
   error.value = '登录已过期，请重新登录。'
+}
+function clearWorkspace() {
+  loadVersion++
+  workspaceReady.value = false
+  summary.value = undefined
+  products.value = []; shelves.value = []; slots.value = []
+  historyProducts.value = []; historySlots.value = []; historyOperators.value = []
+}
+async function warehouseForbidden() {
+  if (recoveringAccess) return
+  recoveringAccess = true
+  clearWorkspace()
+  // Drop revoked data immediately; the next load selects a remaining authorized warehouse.
+  warehouses.value = []; warehouseAccessLoaded.value = false
+  try { await refreshUser(); await retryData() }
+  finally { recoveringAccess = false }
 }
 function accountPending() {
   loadVersion++
@@ -214,7 +248,7 @@ async function refresh() {
       summary.value = nextSummary
       workspaceInfo.value = { zone: nextSummary.zone, today: nextSummary.today }
       products.value = nextProducts; shelves.value = nextShelves; slots.value = nextSlots
-      historyProducts.value = nextProducts; historySlots.value = nextSlots
+      historyProducts.value = context.historyProducts; historySlots.value = context.historySlots
       historyOperators.value = context.historyOperators || []
     } else {
       const context = await api<StockWorkspace>('/stock/context')
@@ -254,6 +288,7 @@ onMounted(async () => {
   window.addEventListener('wms:session-expired', expired)
   window.addEventListener('wms:account-pending', accountPending)
   window.addEventListener('wms:employee-name-required', employeeNameRequired)
+  window.addEventListener('wms:warehouse-forbidden', warehouseForbidden)
   try {
     user.value = await api<Account>('/auth/me')
     readLocation()
@@ -271,6 +306,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('wms:session-expired', expired)
   window.removeEventListener('wms:account-pending', accountPending)
   window.removeEventListener('wms:employee-name-required', employeeNameRequired)
+  window.removeEventListener('wms:warehouse-forbidden', warehouseForbidden)
 })
 </script>
 
@@ -301,11 +337,12 @@ onBeforeUnmount(() => {
       <button class="text-button" :disabled="busy" @click="logout">退出当前账号</button>
     </div>
   </main>
-  <main v-else-if="user.approved === false" class="splash">
+  <main v-else-if="user.approved === false || (warehouseAccessLoaded && !warehouses.length && !['users', 'settings'].includes(page))" class="splash">
     <span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>
-    <h1>账号等待授权</h1><p>请将账号编号 #{{ user.id }} 告知管理员，授权后刷新即可进入仓库。</p>
+    <h1>等待仓库授权</h1><p>当前账号没有可访问的仓库。请将账号编号 #{{ user.id }} 告知管理员，在「账号管理」勾选可访问仓库后刷新。</p>
     <p v-if="dataError" class="error" role="alert">{{ dataError }}</p>
     <button class="primary" :disabled="busy" @click="refreshApproval">{{ busy ? '刷新中…' : '刷新授权状态' }}</button>
+    <a v-if="isAdmin && user.approved" class="text-button" href="/admin/users">管理账号授权</a>
     <button class="text-button" @click="logout">退出当前账号</button>
   </main>
   <div v-else :class="['app-shell', { 'mobile-shell': mobile }]">
@@ -325,7 +362,7 @@ onBeforeUnmount(() => {
     <div class="workspace">
       <header class="topbar">
         <template v-if="mobile"><a class="brand mobile-brand" href="/m" @click.prevent="navigate('dashboard')"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>小满仓库助手</a></template>
-        <div v-else class="breadcrumb"><span>{{ warehouse.name }}</span><ChevronRight :size="15" /><strong>{{ title }}</strong></div>
+        <div v-else class="breadcrumb"><span>{{ warehouses.length ? warehouse.name : '账号管理' }}</span><ChevronRight :size="15" /><strong>{{ title }}</strong></div>
         <div class="profile"><span class="avatar">{{ user.displayName.slice(0, 1) }}</span>
           <span class="profile-name"><strong>{{ user.displayName }}</strong><small>{{ user.role === 'ADMIN' ? '管理员' : '仓库操作员' }}</small></span>
           <button class="icon-button" title="个人设置" aria-label="个人设置" @click="navigate('settings')"><SettingsIcon :size="19" /></button>
@@ -338,16 +375,16 @@ onBeforeUnmount(() => {
         </div>
         <h1>{{ title }}</h1>
         <p v-if="dataError" class="error" role="alert">{{ dataError }} <button class="text-button" @click="retryData">重试</button></p>
-        <p v-if="!workspaceReady && !dataError" class="empty" role="status">正在读取仓库数据…</p>
-        <template v-if="workspaceReady">
+        <Users v-if="page === 'users' && isAdmin" :current-user-id="user.id" @changed="refreshApproval" />
+        <Settings v-else-if="page === 'settings'" :preferences="preferences" :account="user" @saved="preferences = $event" @account-saved="user = $event" />
+        <p v-else-if="!workspaceReady && !dataError" class="empty" role="status">正在读取仓库数据…</p>
+        <template v-else-if="workspaceReady">
           <Dashboard v-if="page === 'dashboard'" :summary="summary" :restricted="!isAdmin" :today="workspaceInfo.today" :zone="workspaceInfo.zone" :mobile="mobile" :warehouse="warehouse" @navigate="navigate" @action="action" />
           <StockForm v-else-if="page === 'operations'" :key="operationKey" :slots="slots" :products="products" :warehouse="warehouse" :mobile="mobile" :initial-slot-id="initialSlotId" :initial-mode="preset" :token="token" @changed="refresh" @locked="stockLocked = $event" />
           <CatalogView v-else-if="isAdmin && ['products', 'shelves', 'inventory'].includes(page)" :page="page" :products="products" :shelves="shelves"
             :slots="slots" :warehouse="warehouse" :user="user" :mobile="mobile" @changed="refresh" @locked="stockLocked = $event" @history="openHistory" @stock="openStock" />
           <History v-else-if="page === 'history'" :warehouse="warehouse" :zone="workspaceInfo.zone" :today="workspaceInfo.today" :mobile="mobile" :own-only="!isAdmin" :initial-slot="historySlot" :products="historyProducts" :slots="historySlots" :operators="historyOperators" />
-          <Reports v-else-if="isAdmin && page === 'reports' && summary" :catalog="products" :slots="slots" :warehouse="warehouse" :today="summary.today" :units="summary.units.map(u => u.unit)" />
-          <Users v-else-if="page === 'users' && user.role === 'ADMIN'" @changed="refreshUser" />
-          <Settings v-else-if="page === 'settings'" :preferences="preferences" :account="user" @saved="preferences = $event" @account-saved="user = $event" />
+          <Reports v-else-if="isAdmin && page === 'reports' && summary" :catalog="historyProducts" :slots="slots" :warehouse="warehouse" :today="summary.today" :units="summary.units.map(u => u.unit)" />
         </template>
       </main>
       <nav v-if="mobile" class="mobile-nav" :style="{ '--mobile-nav-count': mobileNavigation.length }" aria-label="手机主导航">

@@ -171,7 +171,8 @@ class WeChatWebLoginTest {
         return accounts.find(user.id());
     }
     private void save(Accounts.Principal user, boolean approved, boolean active, Accounts.Role role) {
-        accounts.save(user.id(), new Accounts.Form(user.username(), user.displayName(), role, active, null, approved), accounts.findByUsername("admin").id());
+        accounts.save(user.id(), new Accounts.Form(user.username(), user.displayName(), role, active, null, approved,
+                java.util.List.of(1L, 2L)), accounts.findByUsername("admin").id());
     }
     private MockHttpSession miniSession(Accounts.Principal user) throws Exception {
         var openId = db.jdbc.queryForObject("SELECT open_id FROM wechat_accounts WHERE user_id=?", byte[].class, user.id());
