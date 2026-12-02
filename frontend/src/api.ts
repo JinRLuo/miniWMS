@@ -1,6 +1,5 @@
 let warehouseId = 2
 export const setWarehouse = (id: number) => { warehouseId = id }
-export const currentWarehouse = () => warehouseId
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message) }

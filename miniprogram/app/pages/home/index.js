@@ -1,5 +1,5 @@
 const { api } = require('../../utils/api')
-const { guard } = require('../../utils/page')
+const { guard, openHistory } = require('../../utils/page')
 const { weightParts, weightText, unitLabel, movement } = require('../../utils/model')
 Page({
   data: { loading: true, error: '', admin: false, name: '', warehouse: '', today: '', metrics: [], recent: [], lowStock: 0, trend: [] },
@@ -47,7 +47,7 @@ Page({
     finally { if (version === this._version) this.setData({ loading: false }) }
   },
   action(event) { getApp().openOperation({ mode: event.currentTarget.dataset.mode || 'IN', scan: !!event.currentTarget.dataset.scan }) },
-  history() { wx.switchTab({ url: '/pages/history/index' }) },
+  history() { openHistory() },
   settings() { wx.navigateTo({ url: '/pages/settings/index' }) },
   inventory() { wx.switchTab({ url: '/pages/inventory/index' }) },
 })

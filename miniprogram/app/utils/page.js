@@ -27,4 +27,11 @@ async function guard(page, selected, admin = false) {
     return null
   }
 }
-module.exports = { guard, warehouseData }
+function openHistory(slotId = '') {
+  getApp().historySlot = slotId
+  const pages = getCurrentPages()
+  const current = pages[pages.length - 1]
+  if (current && current.route === 'pages/history/index') return current.initialize()
+  wx.switchTab({ url: '/pages/history/index' })
+}
+module.exports = { guard, warehouseData, openHistory }

@@ -93,6 +93,50 @@ test('one account status preserves pending and disabled accounts and changes acc
 const appSource = read('App.vue').replace('</script>', 'defineExpose({ warehouses, warehouseId, warehouseAccessLoaded, workspaceReady, page, navigation, prepareWarehouse, refreshApproval, opening });\n</script>')
 const appDescriptor = parse(appSource).descriptor
 const stub = moduleUrl('export default {}')
+test('history requests and CSV exports send exactly one selected warehouse with the same filters', async t => {
+  const realApi = moduleUrl(read('api.ts'))
+  const source = read('components/History.vue').replace('</script>', 'defineExpose({ exportLink, form, apply, paginate, choose });\n</script>')
+  const { default: History } = await import(moduleUrl(compileScript(parse(source).descriptor, { id: 'history-test' }).content, {
+    '../api': realApi, '../model': moduleUrl(read('model.ts')), '../weight': moduleUrl('export const useWeight = () => ({})'),
+    '../features': moduleUrl('export const showTransfers = true'), 'lucide-vue-next': import.meta.resolve('lucide-vue-next'),
+    './FishSpecFilter.vue': stub, './AppSelect.vue': stub, './DateInput.vue': stub,
+  }))
+  History.render = () => null
+  const { setWarehouse } = await import(realApi)
+  const urls = []
+  t.mock.method(globalThis, 'fetch', async path => {
+    urls.push(new URL(path, 'http://localhost'))
+    return Response.json({ rows: [], more: true })
+  })
+  globalThis.window = { setTimeout, clearTimeout }
+  t.after(() => { delete globalThis.window })
+  for (const id of [1, 2]) {
+    setWarehouse(id)
+    let page
+    const app = renderer.createApp({ render: () => h(History, { zone: 'Asia/Shanghai', today: '2026-12-02',
+      mobile: false, ownOnly: id === 1, warehouse: { id, type: id === 1 ? 'GENERAL' : 'FISH_MAW' },
+      initialSlot: '', slots: [], products: [], operators: [], ref: value => { page = value } }) })
+    app.mount({})
+    try {
+      assert.deepEqual(urls.at(-1).searchParams.getAll('warehouseId'), [String(id)])
+      page.form.document = 'DOC-1'
+      page.apply()
+      page.paginate(1)
+      assert.equal(urls.at(-1).searchParams.get('page'), '2')
+      const csv = new URL(page.exportLink, 'http://localhost')
+      page.choose('transfers')
+      assert.equal(urls.at(-1).pathname, '/api/stock/transfers')
+      for (const url of [csv, ...urls.slice(-3)]) {
+        assert.deepEqual(url.searchParams.getAll('warehouseId'), [String(id)])
+        assert.equal(url.searchParams.get('mine'), id === 1 ? 'true' : null)
+        assert.equal(url.searchParams.get('document'), 'DOC-1')
+      }
+      assert.equal(csv.pathname, '/api/stock/movements.csv')
+      assert.ok(!csv.searchParams.has('page'))
+      await new Promise(resolve => setImmediate(resolve))
+    } finally { app.unmount() }
+  }
+})
 const weight = moduleUrl("export const weightUnitKey = Symbol('weight-unit')")
 const appApi = moduleUrl('export const api = (...args) => globalThis.warehouseAccessApi(...args); export class ApiError extends Error {}; export const errorMessage = error => error.message; export const setWarehouse = id => { globalThis.selectedWarehouse = id }')
 const replacements = {

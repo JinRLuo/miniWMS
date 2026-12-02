@@ -1,5 +1,5 @@
 const { api } = require('../../utils/api')
-const { guard } = require('../../utils/page')
+const { guard, openHistory } = require('../../utils/page')
 const { weightText, slotView, pieceText, unitPriceText } = require('../../utils/model')
 Page({
   data: { countSlot: null, countBusy: false, countForm: { pieceCount: '', note: '' }, loading: true, error: '', tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, shown: [], count: 0, hasMore: false },
@@ -74,7 +74,6 @@ Page({
   },
   operation(event) { getApp().openOperation({ slotId: event.currentTarget.dataset.id, mode: event.currentTarget.dataset.mode }) },
   history(event) {
-    getApp().historySlot = event.currentTarget.dataset.id
-    wx.switchTab({ url: '/pages/history/index' })
+    openHistory(event.currentTarget.dataset.id)
   },
 })

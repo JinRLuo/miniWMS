@@ -6,17 +6,19 @@ Page({
   data: { loading: true, error: '', admin: false, rows: [], form: empty(), varieties: ['全部品种'], heads: ['全部头数'],
     slots: [{ id: '', code: '全部库位' }], products: [{ id: '', label: '全部商品' }], productIndex: 0, operators: [{ id: '', label: '全部操作人' }],
     types: [{ value: '', label: '全部操作' }, { value: 'IN', label: '入库' }, { value: 'OUT', label: '出库' }],
-    typeIndex: 0, varietyIndex: 0, headIndex: 0, slotIndex: 0, operatorIndex: 0, page: 1, more: false, expanded: false },
+    typeIndex: 0, varietyIndex: 0, headIndex: 0, slotIndex: 0, operatorIndex: 0, appliedSlotCode: '', page: 1, more: false, expanded: false },
   onShow() { this.initialize() },
   async onPullDownRefresh() { try { await this.initialize() } finally { wx.stopPullDownRefresh() } },
   async initialize() {
+    const version = this._version = (this._version || 0) + 1
     this.setData({ loading: true, error: '' })
     const app = await guard(this, 'history')
-    if (!app) return
+    if (!app || version !== this._version) return
     const admin = app.user.role === 'ADMIN'
     this.setData({ admin })
     try {
       const context = await api('/stock/context')
+      if (version !== this._version) return
       this._products = context.historyProducts
       this._zone = context.zone
       const varieties = ['全部品种'].concat([...new Set(this._products.map(product => product.variety).filter(Boolean))].sort())
@@ -40,7 +42,8 @@ Page({
       this._defaultRange = defaults
       delete form.operator
       if (!admin || !operators.some(user => user.id === form.operatorId)) form.operatorId = ''
-      if (initial) form.slotId = initial
+      // A normal entry selects all slots. Refreshing the open page keeps its current selection.
+      if (initial != null) form.slotId = initial
       // Keep a selected inventory cell visible even if it has no visible history yet.
       if (form.slotId && !slots.some(slot => slot.id === form.slotId)) {
         slots.push({ id: form.slotId, code: admin ? '所选库位（暂无记录）' : '所选库位（暂无本人记录）' })
@@ -54,7 +57,7 @@ Page({
         operatorIndex: Math.max(0, operators.findIndex(user => user.id === form.operatorId)) })
       this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
       await this.apply()
-    } catch (error) { this.setData({ error: error.message, loading: false }) }
+    } catch (error) { if (version === this._version) this.setData({ error: error.message, loading: false }) }
   },
   toggle() { this.setData({ expanded: !this.data.expanded }) },
   input(event) { this.setData({ ['form.' + event.currentTarget.dataset.field]: event.detail.value }) },
@@ -84,6 +87,8 @@ Page({
       this.setData({ error: '开始日期不能晚于结束日期', loading: false }); return
     }
     this._applied = Object.assign({}, this.data.form)
+    const slot = this.data.slots.find(item => item.id === this._applied.slotId)
+    this.setData({ appliedSlotCode: slot && slot.id ? slot.code : '' })
     await this.load(1)
   },
   async load(page) {

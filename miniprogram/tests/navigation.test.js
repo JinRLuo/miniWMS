@@ -12,6 +12,9 @@ test('admin/operator tabs keep permissions, ignore hidden destinations and use l
   require('../app/custom-tab-bar/index')
   const bar = instance(Object.assign({}, definition.methods, { data: definition.data }))
   const destinations = []
+  const app = { historySlot: 19 }
+  global.getApp = () => app
+  global.getCurrentPages = () => [{ route: 'pages/home/index' }]
   wx.switchTab = options => destinations.push(options.url)
   bar.update('home', 'ADMIN')
   assert.deepEqual(bar.data.tabs.map(tab => tab.key), ['home', 'operations', 'inventory', 'history'])
@@ -26,6 +29,7 @@ test('admin/operator tabs keep permissions, ignore hidden destinations and use l
   assert.deepEqual(destinations, [])
   bar.switchTab({ currentTarget: { dataset: { key: 'history' } } })
   assert.deepEqual(destinations, ['/pages/history/index'])
+  assert.equal(app.historySlot, '')
 })
 
 test('a failed data load still selects the current navigation tab', async () => {

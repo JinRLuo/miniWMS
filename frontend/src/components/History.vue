@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Download, Search } from 'lucide-vue-next'
-import { api, errorMessage, params, currentWarehouse } from '../api'
+import { api, errorMessage, params } from '../api'
 import FishSpecFilter from './FishSpecFilter.vue'
 import AppSelect from './AppSelect.vue'
 import DateInput from './DateInput.vue'
@@ -26,8 +26,8 @@ const more = ref(false)
 const loading = ref(false)
 const error = ref('')
 let loadVersion = 0
-const filters = computed(() => params({ ...applied.value, warehouseId: currentWarehouse(), mine: props.ownOnly ? true : undefined }))
-const exportLink = computed(() => '/api/stock/movements.csv' + filters.value)
+const filters = computed(() => ({ ...applied.value, mine: props.ownOnly ? true : undefined }))
+const exportLink = computed(() => '/api/stock/movements.csv' + params({ ...filters.value, warehouseId: props.warehouse.id }))
 const hasRows = computed(() => tab.value === 'movements' ? movements.value.length > 0 : transfers.value.length > 0)
 const slotOptions = computed(() => [{ value: '' as const, label: '全部' + slotLabel.value },
   ...props.slots.map(slot => ({ value: slot.id, label: slot.code + (slot.active ? '' : '（已停用）') }))])
@@ -39,7 +39,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const query = params({ ...applied.value, warehouseId: currentWarehouse(), mine: props.ownOnly ? true : undefined, page: page.value })
+    const query = params({ ...filters.value, page: page.value })
     if (tab.value === 'movements') {
       const result = await api<Page<Movement>>('/stock/movements' + query)
       if (loadVersion !== version) return

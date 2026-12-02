@@ -22,8 +22,9 @@ function workspace(role, today = () => '2026-11-28') {
     options.success({ statusCode: 200, data })
   })
   require('../app/utils/api').setWarehouse(2)
-  global.getApp = () => ({ user: { role, approved: true }, ready: async () => {}, preferences: { weightUnit: 'JIN' },
-    warehouse: { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' } })
+  const app = { user: { role, approved: true }, ready: async () => {}, preferences: { weightUnit: 'JIN' },
+    warehouse: { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' } }
+  global.getApp = () => app
   return requests
 }
 
@@ -59,6 +60,41 @@ test('administrator history and dashboard default to all operators, including fi
   assert.ok(!requests.at(-1).searchParams.has('operatorId'))
   await loadPage('pages/home/index').load()
   assert.equal(requests.filter(url => url.pathname.endsWith('/stock/movements')).at(-1).searchParams.get('mine'), 'false')
+})
+
+test('slot history survives refresh, while either general history entry queries every slot', async () => {
+  const requests = workspace('ADMIN')
+  const history = loadPage('pages/history/index')
+  history.route = 'pages/history/index'
+  const inventory = loadPage('pages/inventory/index')
+  const home = loadPage('pages/home/index')
+  let current = inventory
+  global.getCurrentPages = () => [current]
+  const { openHistory } = require('../app/utils/page')
+  for (const entry of ['home', 'tab']) {
+    current = inventory
+    inventory.history({ currentTarget: { dataset: { id: 19 } } })
+    current = history
+    await history.initialize()
+    assert.equal(history.data.appliedSlotCode, 'OTHER-01')
+    await history.onPullDownRefresh()
+    assert.equal(requests.at(-1).searchParams.get('slotId'), '19')
+    if (entry === 'home') {
+      current = home
+      home.history()
+      current = history
+      await history.initialize()
+    } else {
+      await openHistory()
+    }
+    assert.equal(history.data.appliedSlotCode, '')
+    assert.equal(history.data.slotIndex, 0)
+    assert.ok(!requests.at(-1).searchParams.has('slotId'))
+    assert.equal(requests.at(-1).searchParams.get('warehouseId'), '2')
+    assert.equal(requests.at(-1).searchParams.get('page'), '1')
+    await history.load(2)
+    assert.ok(!requests.at(-1).searchParams.has('slotId'))
+  }
 })
 
 test('history rolls untouched defaults into the new week and preserves custom dates', async () => {
