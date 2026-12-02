@@ -17,13 +17,14 @@ function mockWx(request) {
 }
 function instance(definition) {
   const page = Object.assign({}, definition, { data: structuredClone(definition.data || {}) })
-  page.setData = values => {
+  page.setData = (values, callback) => {
     for (const [key, value] of Object.entries(values)) {
       const segments = key.split('.')
       let object = page.data
       while (segments.length > 1) object = object[segments.shift()]
       object[segments[0]] = value
     }
+    if (callback) callback()
   }
   return page
 }

@@ -8,3 +8,7 @@
 .warehouse-action { display: flex; align-items: center; flex-shrink: 0; gap: 8rpx; font-size: 23rpx; }
 .warehouse-action image { width: 26rpx; height: 26rpx; }
 .warehouse-error { margin-top: 14rpx; color: #a14335; font-size: 24rpx; line-height: 1.6; }
+.compact { margin-bottom: 16rpx; }
+.compact .warehouse-choice { padding: 12rpx 18rpx; gap: 12rpx; border-radius: 16rpx; }
+.compact .warehouse-icon { width: 32rpx; height: 32rpx; flex-basis: 32rpx; }
+.compact .warehouse-name { font-size: 26rpx; }

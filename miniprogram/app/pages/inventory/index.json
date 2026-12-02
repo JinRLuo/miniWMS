@@ -1,1 +1,1 @@
-{ "navigationBarTitleText": "库存查询" }
+{ "navigationBarTitleText": "库存查询", "disableScroll": true, "enablePullDownRefresh": false }

@@ -2,10 +2,10 @@ const { api } = require('../../utils/api')
 const { guard, openHistory } = require('../../utils/page')
 const { weightText, slotView, pieceText, unitPriceText } = require('../../utils/model')
 Page({
-  data: { countSlot: null, countBusy: false, countForm: { pieceCount: '', note: '' }, loading: true, error: '', tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, shown: [], count: 0, hasMore: false },
+  data: { countSlot: null, countBusy: false, countForm: { pieceCount: '', note: '' }, loading: true, refreshing: false, error: '', tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, stockState: 'ALL', expandedId: null, scrollTop: 0, shown: [], count: 0, hasMore: false },
   countInput(event) { this.setData({ ['countForm.' + event.currentTarget.dataset.field]: event.detail.value }) },
   count(event) {
-    const slot = (this._slots || []).find(row => row.id === event.currentTarget.dataset.id)
+    const slot = (this._slots || []).find(row => row.id === Number(event.currentTarget.dataset.id))
     if (slot && slot.productId && this.data.fish) this.setData({ countSlot: slot, countForm: { pieceCount: slot.pieceCount == null ? '' : String(slot.pieceCount), note: '' }, error: '' })
   },
   cancelCount() { if (!this.data.countBusy) this.setData({ countSlot: null }) },
@@ -27,10 +27,13 @@ Page({
     finally { app._stockBusy = false; this.setData({ countBusy: false }) }
   },
   onShow() { this.load() },
-  async onPullDownRefresh() { try { await this.load() } finally { wx.stopPullDownRefresh() } },
+  async onPullDownRefresh() {
+    this.setData({ refreshing: true })
+    try { await this.load() } finally { this.setData({ refreshing: false }); wx.stopPullDownRefresh() }
+  },
   async load() {
     const version = this._version = (this._version || 0) + 1
-    this.setData({ loading: true, error: '', countSlot: null })
+    this.setData({ loading: true, error: '', countSlot: null, expandedId: null })
     const app = await guard(this, 'inventory', true)
     if (!app) return
     try {
@@ -44,8 +47,11 @@ Page({
         pieces: pieceText(product.pieceCount),
         unitPriceLabel: unitPriceText(product.unitPrice, preference),
       }))
-      this._slots = slots.map(slot => slotView(slot, preference))
-      const choices = [{ id: '', name: '全部货架' }].concat(shelves)
+      const shelfNames = new Map(shelves.map(shelf => [shelf.id, shelf.name]))
+      this._slots = slots.map(slot => Object.assign(slotView(slot, preference), { shelfName: shelfNames.get(slot.shelfId) || '' }))
+      const choices = [{ id: '', name: '全部货架' }].concat(shelves.map(shelf => Object.assign({}, shelf, {
+        slotCount: slots.filter(slot => slot.shelfId === shelf.id).length,
+      })))
       const index = Math.max(0, choices.findIndex(shelf => shelf.id === this.data.shelf))
       this.setData({ shelves: choices, shelfIndex: index, shelf: choices[index].id })
       this.filter()
@@ -56,16 +62,28 @@ Page({
   search(event) { this.setData({ query: event.detail.value }); this.filter() },
   low(event) { this.setData({ lowOnly: event.detail.value }); this.filter() },
   shelf(event) { const index = Number(event.detail.value); this.setData({ shelf: this.data.shelves[index].id, shelfIndex: index }); this.filter() },
+  chooseShelf(event) { this.shelf({ detail: { value: event.currentTarget.dataset.index } }) },
+  state(event) { this.setData({ stockState: event.currentTarget.dataset.state }); this.filter() },
+  clearSearch() { this.setData({ query: '' }); this.filter() },
+  expand(event) {
+    const id = Number(event.currentTarget.dataset.id)
+    this.setData({ expandedId: this.data.expandedId === id ? null : id })
+  },
+  scrolled(event) { this._scrollTop = event.detail.scrollTop },
   filter() {
-    const { tab, query, shelf, lowOnly } = this.data
+    const { tab, query, shelf, lowOnly, stockState } = this.data
     const text = query.trim().toLowerCase()
     const rows = (tab === 'slot' ? this._slots || [] : this._products || []).filter(row =>
       (tab !== 'slot' || !shelf || row.shelfId === shelf) &&
+      (tab !== 'slot' || stockState === 'ALL' ||
+        (stockState === 'STOCKED' && row.quantity > 0) ||
+        (stockState === 'BOUND' && row.productId && row.quantity === 0) ||
+        (stockState === 'EMPTY' && !row.productId)) &&
       (tab !== 'product' || !lowOnly || row.low) &&
-      (!text || [row.name, row.productName, row.sku, row.code, row.shelfCode, row.variety, row.headCount]
+      (!text || [row.name, row.productName, row.sku, row.code, row.shelfCode, row.shelfName, row.variety, row.headCount]
         .some(value => String(value || '').toLowerCase().includes(text))))
     this._filtered = rows
-    this.setData({ count: rows.length, shown: rows.slice(0, 40), hasMore: rows.length > 40 })
+    this.setData({ count: rows.length, shown: rows.slice(0, 40), hasMore: rows.length > 40, expandedId: null, scrollTop: this._scrollTop || 0 }, () => this.setData({ scrollTop: 0 }))
   },
   onReachBottom() { this.more() },
   more() {

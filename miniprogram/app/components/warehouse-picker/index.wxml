@@ -1,6 +1,6 @@
-<view wx:if="{{warehouse}}" class="warehouse-switch">
+<view wx:if="{{warehouse}}" class="warehouse-switch {{compact ? 'compact' : ''}}">
   <picker range="{{warehouses}}" range-key="name" value="{{index}}" bindchange="change" disabled="{{warehouses.length < 2}}">
-    <view class="warehouse-choice"><image class="warehouse-icon" src="/assets/icons/warehouse-active.png" mode="aspectFit" /><view class="warehouse-copy"><text class="warehouse-caption">当前仓库</text><text class="warehouse-name">{{warehouse.name}}</text></view><view wx:if="{{warehouses.length > 1}}" class="warehouse-action"><text>切换</text><image src="/assets/icons/chevron-down-active.png" mode="aspectFit" /></view></view>
+    <view class="warehouse-choice"><image class="warehouse-icon" src="/assets/icons/warehouse-active.png" mode="aspectFit" /><view class="warehouse-copy"><text wx:if="{{!compact}}" class="warehouse-caption">当前仓库</text><text class="warehouse-name">{{warehouse.name}}</text></view><view wx:if="{{warehouses.length > 1}}" class="warehouse-action"><text>切换</text><image src="/assets/icons/chevron-down-active.png" mode="aspectFit" /></view></view>
   </picker>
   <view wx:if="{{error}}" class="warehouse-error">{{error}}</view>
 </view>
