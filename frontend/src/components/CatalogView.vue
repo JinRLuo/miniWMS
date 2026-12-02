@@ -230,13 +230,13 @@ async function save() {
     </div>
     <div v-if="page === 'products' || (page === 'inventory' && inventoryMode === 'product')" class="table-scroll">
       <table v-if="filteredProducts.length" role="table">
-        <thead role="rowgroup"><tr role="row"><th scope="col">商品</th><th scope="col">条码</th><th scope="col">{{ fish ? '品种 / 头数' : '分类 / 规格' }}</th><th v-if="fish" scope="col">单价</th><th scope="col">总库存</th><th scope="col">预警值</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+        <thead role="rowgroup"><tr role="row"><th scope="col">商品</th><th v-if="!fish" scope="col">条码</th><th scope="col">{{ fish ? '品种 / 头数' : '分类 / 规格' }}</th><th v-if="fish" scope="col">单价</th><th scope="col">总库存</th><th scope="col">预警值</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
         <tbody role="rowgroup">
           <template v-for="p in filteredProducts" :key="p.id">
             <tr role="row">
               <td role="cell"><div class="object-cell"><img v-if="p.imageUrl" :src="p.imageUrl" alt="" loading="lazy" referrerpolicy="no-referrer">
                 <span v-else class="product-icon"><Boxes :size="17" /></span><div>{{ p.name }}<small class="code">{{ p.sku }}</small></div></div></td>
-              <td role="cell" data-label="条码">{{ p.barcode || '—' }}</td>
+              <td v-if="!fish" role="cell" data-label="条码">{{ p.barcode || '—' }}</td>
               <td role="cell" data-label="分类 / 规格">{{ fish ? p.variety + ' / ' + p.headCount + '头' : [p.category, p.specification].filter(Boolean).join(' / ') || '—' }}</td>
               <td v-if="fish" role="cell" data-label="单价">{{ unitPriceText(p.unitPrice) }}</td>
               <td role="cell" data-label="总库存"><strong>{{ weightText(p.quantity, p.unit) }}</strong><small v-if="fish">{{ pieceText(p.pieceCount) }}</small></td>
@@ -246,7 +246,7 @@ async function save() {
                 <button v-if="page === 'products' && admin" class="text-button" @click="editProduct(p)">编辑</button>
                 <button v-if="page === 'products' && admin" class="text-button" :disabled="!!productDeletionReason(p)" :title="productDeletionReason(p) || '删除后保留历史出入库记录'" @click="deleteProduct(p)">删除</button></div></td>
             </tr>
-            <tr v-if="expanded === p.id" class="distribution" role="row"><td :colspan="fish ? 8 : 7" role="cell">
+            <tr v-if="expanded === p.id" class="distribution" role="row"><td colspan="7" role="cell">
               <strong>{{ slotLabel }}分布</strong>
               <div v-for="slot in slots.filter(s => s.productId === p.id)" :key="slot.id"><span class="code">{{ slot.code }}</span> {{ weightText(slot.quantity, p.unit) }}<span v-if="fish"> · {{ pieceText(slot.pieceCount) }}</span><button v-if="fish && admin" class="text-button" @click="countSlot(slot)">盘点个数</button></div>
               <span v-if="!slots.some(s => s.productId === p.id)" class="muted">暂无绑定{{ slotLabel }}。</span>

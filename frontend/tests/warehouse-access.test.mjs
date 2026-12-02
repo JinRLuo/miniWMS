@@ -79,8 +79,8 @@ test('one account status preserves pending and disabled accounts and changes acc
       assert.equal(Object.hasOwn(saved, 'approved'), false)
     }
     component.open({ ...employee, active: true, approved: false })
-    assert.equal(component.form.status, '待审核')
-    for (const [status, active, approved] of [['待审核', true, false], ['已启用', true, true], ['已停用', false, undefined]]) {
+    assert.equal(component.form.status, '待授权')
+    for (const [status, active, approved] of [['待授权', true, false], ['已启用', true, true], ['已停用', false, undefined]]) {
       component.form.status = status
       await component.save()
       assert.equal(saved.active, active)

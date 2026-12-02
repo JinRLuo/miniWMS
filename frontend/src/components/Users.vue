@@ -14,16 +14,16 @@ const formError = ref('')
 const busy = ref(false)
 const action = ref<'edit' | 'delete'>('edit')
 const dialog = ref<HTMLDialogElement>()
-const statuses = ['待审核', '已启用', '已停用'] as const
+const statuses = ['待授权', '已启用', '已停用'] as const
 type AccountStatus = typeof statuses[number]
 const statusOptions = statuses.map(value => ({ value, label: value }))
-const form = ref({ username: '', displayName: '', status: '待审核' as AccountStatus, role: 'OPERATOR' as Role, warehouseIds: [] as number[] })
+const form = ref({ username: '', displayName: '', status: '待授权' as AccountStatus, role: 'OPERATOR' as Role, warehouseIds: [] as number[] })
 const selected = ref<Account>()
 const search = ref('')
 const pendingOnly = ref(false)
 function accountStatus(user: Account): AccountStatus {
   if (!user.active) return '已停用'
-  return user.approved ? '已启用' : '待审核'
+  return user.approved ? '已启用' : '待授权'
 }
 const needsAccess = (user: Account) => user.active && (!user.approved || !user.warehouseIds.length)
 const pendingCount = computed(() => users.value.filter(needsAccess).length)
@@ -72,7 +72,7 @@ onMounted(load)
   <section class="panel">
     <div class="toolbar"><h2>仓库账号</h2></div>
     <div class="filter-form"><label class="field">查找用户<input v-model="search" placeholder="姓名、账号编号或账号"></label>
-      <label class="check"><input v-model="pendingOnly" type="checkbox"> 仅看待审核或待分配仓库（{{ pendingCount }}）</label>
+      <label class="check"><input v-model="pendingOnly" type="checkbox"> 仅看待授权或待分配仓库（{{ pendingCount }}）</label>
       <p class="muted">员工使用微信登录后会出现在这里。按姓名或账号编号查找，核对身份并管理角色及仓库访问权限。</p>
     </div>
     <p v-if="error" class="error panel-message" role="alert">{{ error }}</p>
