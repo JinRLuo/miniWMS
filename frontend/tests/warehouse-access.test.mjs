@@ -90,7 +90,7 @@ test('one account status preserves pending and disabled accounts and changes acc
   } finally { app.unmount(); delete globalThis.warehouseAccessApi }
 })
 
-const appSource = read('App.vue').replace('</script>', 'defineExpose({ warehouses, warehouseId, warehouseAccessLoaded, workspaceReady, page, navigation, prepareWarehouse, refreshApproval, opening });\n</script>')
+const appSource = read('App.vue').replace('</script>', 'defineExpose({ warehouses, warehouseId, warehouseAccessLoaded, workspaceReady, page, navigation, prepareWarehouse, refreshApproval, opening, dataError, stockNeedsRefresh, refreshAfterStockSave, retryData });\n</script>')
 const appDescriptor = parse(appSource).descriptor
 const stub = moduleUrl('export default {}')
 test('history requests and CSV exports send exactly one selected warehouse with the same filters', async t => {
@@ -148,17 +148,34 @@ for (const name of ['Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports
 const { default: Workspace } = await import(moduleUrl(compileScript(appDescriptor, { id: 'workspace-access-test' }).content, replacements))
 Workspace.render = () => null
 
-test('an administrator without warehouses can manage accounts and newly granted warehouses load without another login', async () => {
+function mountWorkspace(t, path, request) {
   const previous = Object.fromEntries(['window', 'location', 'localStorage', 'history', 'matchMedia'].map(key => [key, globalThis[key]]))
-  const requests = []
-  let granted = []
   globalThis.window = new EventTarget()
-  globalThis.location = new URL('http://localhost/admin/users?warehouse=2')
+  globalThis.location = new URL(path, 'http://localhost')
   const storage = new Map()
   globalThis.localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) }
   globalThis.history = { replaceState: (_state, _title, url) => { globalThis.location = new URL(url, location) } }
   globalThis.matchMedia = () => ({ matches: false })
-  globalThis.warehouseAccessApi = async path => {
+  globalThis.warehouseAccessApi = request
+  let component
+  const app = renderer.createApp({ render: () => h(Workspace, { ref: value => { component = value } }) })
+  app.mount({})
+  t.after(() => {
+    app.unmount()
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+    delete globalThis.warehouseAccessApi
+    delete globalThis.selectedWarehouse
+  })
+  return component
+}
+
+test('an administrator without warehouses can manage accounts and newly granted warehouses load without another login', async t => {
+  const requests = []
+  let granted = []
+  const component = mountWorkspace(t, '/admin/users?warehouse=2', async path => {
     requests.push(path)
     if (path === '/auth/me') return { id: 1, displayName: '管理员', role: 'ADMIN', approved: true, employeeNameSet: true }
     if (path === '/warehouses') return granted
@@ -167,31 +184,46 @@ test('an administrator without warehouses can manage accounts and newly granted 
     if (path === '/stock/context') return { historyOperators: [] }
     if (['/products', '/shelves', '/slots'].includes(path)) return []
     assert.fail('Unexpected request: ' + path)
-  }
-  let component
-  const app = renderer.createApp({ render: () => h(Workspace, { ref: value => { component = value } }) })
-  app.mount({})
-  try {
-    while (component.opening) await new Promise(resolve => setImmediate(resolve))
-    assert.equal(component.page, 'users')
-    assert.equal(component.warehouseAccessLoaded, true)
-    assert.equal(component.workspaceReady, false)
-    assert.deepEqual(component.navigation.map(item => item.id), ['users', 'settings'])
-    assert.ok(!requests.includes('/stock/context'))
-    granted = [{ id: 1, name: '零食仓库', type: 'GENERAL' }]
-    await component.refreshApproval()
-    assert.equal(component.warehouseId, 1)
-    assert.equal(globalThis.selectedWarehouse, 1)
-    assert.equal(component.workspaceReady, true)
-    assert.ok(requests.includes('/stock/context'))
-    assert.equal(component.page, 'users')
-  } finally {
-    app.unmount()
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) delete globalThis[key]
-      else globalThis[key] = value
-    }
-    delete globalThis.warehouseAccessApi
-    delete globalThis.selectedWarehouse
-  }
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(component.opening, false)
+  assert.equal(component.page, 'users')
+  assert.equal(component.warehouseAccessLoaded, true)
+  assert.equal(component.workspaceReady, false)
+  assert.deepEqual(component.navigation.map(item => item.id), ['users', 'settings'])
+  assert.ok(!requests.includes('/stock/context'))
+  granted = [{ id: 1, name: '零食仓库', type: 'GENERAL' }]
+  await component.refreshApproval()
+  assert.equal(component.warehouseId, 1)
+  assert.equal(globalThis.selectedWarehouse, 1)
+  assert.equal(component.workspaceReady, true)
+  assert.ok(requests.includes('/stock/context'))
+  assert.equal(component.page, 'users')
+})
+
+test('retrying a failed refresh after a confirmed stock write only fetches inventory', async t => {
+  const requests = []
+  let refreshFails = false
+  const component = mountWorkspace(t, '/admin/operations?warehouse=2', async (path, body) => {
+    requests.push({ path, body })
+    if (path === '/auth/me') return { id: 1, role: 'OPERATOR', approved: true, employeeNameSet: true }
+    if (path === '/warehouses') return [{ id: 2, name: '鱼胶仓库', type: 'FISH_MAW' }]
+    if (path === '/auth/preferences') return { weightUnit: 'JIN' }
+    assert.equal(path, '/stock/context')
+    if (refreshFails) throw new Error('refresh failed')
+    return { locations: [], zone: 'Asia/Shanghai', today: '2026-12-03', historyProducts: [], historySlots: [] }
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(component.workspaceReady, true)
+  assert.equal(component.page, 'operations')
+  refreshFails = true
+  await component.refreshAfterStockSave()
+  assert.equal(component.stockNeedsRefresh, true)
+  assert.equal(component.dataError, 'refresh failed')
+  requests.length = 0
+  refreshFails = false
+  await component.retryData()
+  assert.deepEqual(requests, [{ path: '/stock/context', body: undefined }])
+  assert.equal(component.stockNeedsRefresh, false)
+  assert.equal(component.dataError, '')
 })

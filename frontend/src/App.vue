@@ -57,6 +57,7 @@ const busy = ref(false)
 const error = ref('')
 const dataError = ref('')
 const stockLocked = ref(false)
+const stockNeedsRefresh = ref(false)
 let loadVersion = 0
 let recoveringAccess = false
 
@@ -167,6 +168,11 @@ async function locationChanged() {
   try { await prepareWarehouse() } catch (e) { dataError.value = errorMessage(e) }
 }
 async function retryData() {
+  if (stockNeedsRefresh.value && workspaceReady.value) {
+    dataError.value = ''
+    await refresh()
+    return
+  }
   try { await prepareWarehouse() }
   catch (e) { dataError.value = errorMessage(e) }
 }
@@ -235,6 +241,11 @@ async function refreshApproval() {
   catch (e) { dataError.value = errorMessage(e) }
   finally { busy.value = false }
 }
+async function refreshAfterStockSave() {
+  stockNeedsRefresh.value = true
+  dataError.value = ''
+  await refresh()
+}
 async function refresh() {
   if (!user.value) return
   const version = ++loadVersion
@@ -260,6 +271,7 @@ async function refresh() {
       historyOperators.value = context.historyOperators || []
     }
     workspaceReady.value = true
+    stockNeedsRefresh.value = false
     dataError.value = ''
   } catch (e) { if (loadVersion === version) dataError.value = errorMessage(e) }
 }
@@ -374,13 +386,18 @@ onBeforeUnmount(() => {
           <button v-for="w in warehouses" :key="w.id" :disabled="stockLocked" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">{{ w.name }}</button>
         </div>
         <h1>{{ title }}</h1>
-        <p v-if="dataError" class="error" role="alert">{{ dataError }} <button class="text-button" @click="retryData">重试</button></p>
+        <p v-if="dataError && stockNeedsRefresh && workspaceReady && page === 'operations'" class="error" role="alert">
+          本笔库存操作已入账，当前库存刷新失败。<button class="text-button" @click="retryData">刷新库存</button>
+        </p>
+        <p v-else-if="dataError" class="error" role="alert">{{ dataError }} <button class="text-button" @click="retryData">重试</button></p>
         <Users v-if="page === 'users' && isAdmin" :current-user-id="user.id" @changed="refreshApproval" />
         <Settings v-else-if="page === 'settings'" :preferences="preferences" :account="user" @saved="preferences = $event" @account-saved="user = $event" />
         <p v-else-if="!workspaceReady && !dataError" class="empty" role="status">正在读取仓库数据…</p>
         <template v-else-if="workspaceReady">
           <Dashboard v-if="page === 'dashboard'" :summary="summary" :restricted="!isAdmin" :today="workspaceInfo.today" :zone="workspaceInfo.zone" :mobile="mobile" :warehouse="warehouse" @navigate="navigate" @action="action" />
-          <StockForm v-else-if="page === 'operations'" :key="operationKey" :slots="slots" :products="products" :warehouse="warehouse" :mobile="mobile" :initial-slot-id="initialSlotId" :initial-mode="preset" :token="token" @changed="refresh" @locked="stockLocked = $event" />
+          <StockForm v-else-if="page === 'operations'" :key="operationKey" :slots="slots" :products="products" :warehouse="warehouse"
+            :mobile="mobile" :initial-slot-id="initialSlotId" :initial-mode="preset" :token="token" :stock-needs-refresh="stockNeedsRefresh"
+            @saved="refreshAfterStockSave" @reload="refresh" @locked="stockLocked = $event" />
           <CatalogView v-else-if="isAdmin && ['products', 'shelves', 'inventory'].includes(page)" :page="page" :products="products" :shelves="shelves"
             :slots="slots" :warehouse="warehouse" :user="user" :mobile="mobile" @changed="refresh" @locked="stockLocked = $event" @history="openHistory" @stock="openStock" />
           <History v-else-if="page === 'history'" :warehouse="warehouse" :zone="workspaceInfo.zone" :today="workspaceInfo.today" :mobile="mobile" :own-only="!isAdmin" :initial-slot="historySlot" :products="historyProducts" :slots="historySlots" :operators="historyOperators" />

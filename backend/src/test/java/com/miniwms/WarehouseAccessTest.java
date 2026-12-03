@@ -3,6 +3,8 @@ package com.miniwms;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -15,7 +17,9 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = { "spring.datasource.url=jdbc:h2:mem:warehouse-access-test;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
+@SpringBootTest(properties = { "spring.datasource.url=jdbc:h2:mem:warehouse-access-test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "spring.flyway.url=${spring.datasource.url}", "spring.flyway.user=sa",
+        "spring.datasource.hikari.maximum-pool-size=1", "spring.datasource.hikari.connection-timeout=2000",
         "wms.admin-password=test-admin-password" })
 @AutoConfigureMockMvc
 class WarehouseAccessTest {
@@ -26,6 +30,24 @@ class WarehouseAccessTest {
     @Autowired Stock stock;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+
+    @Test
+    void aSingleConnectionCanServeConcurrentStockPageRequests() throws Exception {
+        var user = user();
+        grant(user, Accounts.Role.ADMIN, List.of(2L, 1L));
+        var session = session(user.username());
+        var endpoints = List.of("/api/reports/summary", "/api/products", "/api/shelves", "/api/slots", "/api/stock/context");
+        var executor = Executors.newFixedThreadPool(endpoints.size());
+        try {
+            var requests = endpoints.stream().map(path -> executor.submit(() ->
+                    mvc.perform(get(path).session(session).param("warehouseId", "2")).andExpect(status().isOk()))).toList();
+            for (var request : requests) request.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+        mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.warehouseIds[0]").value(1)).andExpect(jsonPath("$.warehouseIds[1]").value(2));
+    }
 
     @Test
     void newAccountsHaveNoWarehousesAndOnlyAnAdministratorCanGrantThem() throws Exception {

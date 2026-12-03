@@ -11,8 +11,9 @@ import { showTransfers } from '../features'
 const ScanCamera = defineAsyncComponent(() => import('./ScanCamera.vue'))
 const props = defineProps<{
   slots: Slot[]; products: Product[]; mobile: boolean; initialMode: 'IN' | 'OUT' | 'TRANSFER'; token: string | null; warehouse: Warehouse; initialSlotId?: number | null
+  stockNeedsRefresh?: boolean
 }>()
-const emit = defineEmits<{ changed: []; locked: [value: boolean] }>()
+const emit = defineEmits<{ saved: []; reload: []; locked: [value: boolean] }>()
 const mode = ref(props.initialMode === 'TRANSFER' && !showTransfers ? 'IN' : props.initialMode)
 const operationChoices = [
   { key: 'IN', label: '入库', icon: ArrowDownLeft },
@@ -85,7 +86,7 @@ const validation = computed(() => {
   if (qty.value > maximum.value) return '可操作数量最多为 ' + weightText(maximum.value, from.value.unit)
   return ''
 })
-const canSubmit = computed(() => from.value && qty.value > 0 && (!fish.value || (pieceCount.value !== '' && pieceCount.value > 0)) && !validation.value && (!isTransfer.value || to.value))
+const canSubmit = computed(() => !props.stockNeedsRefresh && from.value && qty.value > 0 && (!fish.value || (pieceCount.value !== '' && pieceCount.value > 0)) && !validation.value && (!isTransfer.value || to.value))
 const total = computed(() => props.products.find(p => p.id === from.value?.productId)?.quantity)
 
 function operations(next: 'IN' | 'OUT' | 'TRANSFER') {
@@ -154,12 +155,12 @@ async function send() {
     note.value = ''
     quantity.value = ''
     pieceCount.value = ''
-    emit('changed')
+    emit('saved')
   } catch (e) {
     if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
       pending.value = undefined
       error.value = errorMessage(e)
-      emit('changed')
+      emit('reload')
     } else {
       error.value = '未收到操作结果。重试会沿用原请求编号，请先确认该笔操作。'
     }
@@ -179,6 +180,12 @@ async function send() {
         </button>
       </div>
       <form class="form-stack" @submit.prevent="submit">
+        <div v-if="result" class="success" role="status">
+          <Check :size="19" /><div><strong>库存操作已入账</strong><small class="break">{{ result.documentNo }}</small>
+          <span v-for="change in result.changes" :key="change.slotId" class="result-change">
+            {{ slots.find(slot => slot.id === change.slotId)?.code }} {{ weightText(change.beforeQty, from?.unit) }} → {{ weightText(change.afterQty, from?.unit) }}<small v-if="fish">{{ pieceText(change.beforePieces) }} → {{ pieceText(change.afterPieces) }}</small>
+          </span></div>
+        </div>
         <fieldset :disabled="busy || initialLoading || !!pending">
           <div class="field">
             <label for="source-slot">{{ isTransfer ? '来源' + slotLabel : slotLabel }}</label>
@@ -220,12 +227,6 @@ async function send() {
           <span v-if="isTransfer && total !== undefined">商品总库存 · {{ weightText(total, from.unit) }}</span>
         </div>
         <p v-if="error || validation" class="error" role="alert">{{ error || validation }}</p>
-        <div v-if="result" class="success" role="status">
-          <Check :size="19" /><div><strong>操作成功</strong><small class="break">{{ result.documentNo }}</small>
-          <span v-for="change in result.changes" :key="change.slotId" class="result-change">
-            {{ slots.find(slot => slot.id === change.slotId)?.code }} {{ weightText(change.beforeQty, from?.unit) }} → {{ weightText(change.afterQty, from?.unit) }}<small v-if="fish">{{ pieceText(change.beforePieces) }} → {{ pieceText(change.afterPieces) }}</small>
-          </span></div>
-        </div>
         <button v-if="pending" type="button" class="primary" :disabled="busy" @click="send">{{ busy ? '正在提交…' : '重试并确认结果' }}</button>
         <button v-else class="primary" :disabled="!canSubmit || busy || initialLoading">
           {{ busy ? '正在提交…' : '确认' + ({ IN: '入库', OUT: '出库', TRANSFER: '移库' }[mode]) }}

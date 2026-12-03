@@ -2,9 +2,11 @@ package com.miniwms;
 
 import jakarta.validation.constraints.*;
 import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -44,10 +46,10 @@ class Accounts {
         View view() { return new View(id, username, displayName, role, active, approved, phone, wechatBound, employeeNameSet, warehouseIds); }
     }
 
-    private final RowMapper<Principal> USER = (r, n) -> new Principal(
-            r.getLong("id"), r.getString("username"), r.getString("display_name"),
-            r.getString("password_hash"), Role.valueOf(r.getString("role")), r.getBoolean("active"),
-            r.getBoolean("approved"), r.getString("phone"), "WECHAT".equals(r.getString("login_provider")), r.getBoolean("employee_name_set"), warehouseIds(r.getLong("id")));
+    private static final String USERS_WITH_GRANTS = """
+            SELECT u.*, uw.warehouse_id
+            FROM users u LEFT JOIN user_warehouses uw ON uw.user_id=u.id
+            """;
 
     private final WarehouseDb db;
     private final PasswordEncoder encoder;
@@ -58,21 +60,39 @@ class Accounts {
     }
 
     Principal findByUsername(String username) {
-        return db.jdbc.query("SELECT * FROM users WHERE username=?", USER, normalize(username)).stream()
+        return users("WHERE u.username=?", normalize(username)).stream()
                 .findFirst().orElseThrow(() -> new UsernameNotFoundException("账号不存在"));
     }
 
     Principal find(long id) {
-        return db.one("SELECT * FROM users WHERE id=?", USER, "账号不存在", id);
+        return users("WHERE u.id=?", id).stream()
+                .findFirst().orElseThrow(() -> ApiError.missing("账号不存在"));
     }
 
     List<View> list() {
-        return db.jdbc.query("SELECT * FROM users WHERE deleted=FALSE ORDER BY id", USER).stream().map(Principal::view).toList();
+        return users("WHERE u.deleted=FALSE").stream().map(Principal::view).toList();
     }
 
-    private List<Long> warehouseIds(long userId) {
-        return db.jdbc.query("SELECT warehouse_id FROM user_warehouses WHERE user_id=? ORDER BY warehouse_id",
-                (r, n) -> r.getLong(1), userId);
+    private List<Principal> users(String where, Object... args) {
+        return db.jdbc.query(USERS_WITH_GRANTS + where + " ORDER BY u.id, uw.warehouse_id", Accounts::readUsers, args);
+    }
+
+    private static List<Principal> readUsers(ResultSet rows) throws SQLException {
+        List<Principal> users = new ArrayList<>();
+        Principal current = null;
+        while (rows.next()) {
+            long id = rows.getLong("id");
+            if (current == null || current.id() != id) {
+                current = new Principal(id, rows.getString("username"), rows.getString("display_name"),
+                        rows.getString("password_hash"), Role.valueOf(rows.getString("role")), rows.getBoolean("active"),
+                        rows.getBoolean("approved"), rows.getString("phone"), "WECHAT".equals(rows.getString("login_provider")),
+                        rows.getBoolean("employee_name_set"), new ArrayList<>());
+                users.add(current);
+            }
+            Long warehouseId = rows.getObject("warehouse_id", Long.class);
+            if (warehouseId != null) current.warehouseIds().add(warehouseId);
+        }
+        return users;
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)

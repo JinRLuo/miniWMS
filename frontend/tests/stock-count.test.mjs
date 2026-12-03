@@ -24,10 +24,10 @@ const { default: StockForm } = await import(moduleUrl(compileScript(descriptor, 
 StockForm.render = () => null
 const renderer = createRenderer({ createElement: type => ({ type }), createComment: () => ({}), insert() {}, remove() {}, parentNode: () => null, nextSibling: () => null })
 const slot = { id: 5, productId: 7, quantity: 5, pieceCount: 147, headCount: 33.125, active: true, productActive: true, unit: '斤' }
-function mount(overrides = {}, warehouse = 'FISH_MAW') {
+function mount(overrides = {}, warehouse = 'FISH_MAW', props = {}) {
   let form
   const app = renderer.createApp({ render: () => h(StockForm, { ref: value => { form = value }, slots: [{ ...slot, ...overrides }], products: [], mobile: false,
-    initialMode: 'IN', token: null, warehouse: { id: 2, type: warehouse }, initialSlotId: 5 }) })
+    initialMode: 'IN', token: null, warehouse: { id: 2, type: warehouse }, initialSlotId: 5, ...props }) })
   app.mount({})
   return { get form() { return form }, close: () => app.unmount() }
 }
@@ -86,4 +86,16 @@ test('an unconfirmed retry keeps the original count and snack requests omit fish
     globalThis.stockCountTestApi = async (path, body) => { assert.equal(Object.hasOwn(body, 'pieceCount'), false); return { documentNo: 'snack', changes: [] } }
     await snack.form.submit()
   } finally { snack.close() }
+})
+
+test('a confirmed write that still needs a balance refresh blocks another submission', async () => {
+  const mounted = mount({}, 'FISH_MAW', { stockNeedsRefresh: true })
+  try {
+    const form = mounted.form
+    form.quantity = 1
+    form.pieceCount = 9
+    assert.equal(form.canSubmit, false)
+    await form.submit()
+    assert.equal(form.pending, undefined)
+  } finally { mounted.close() }
 })
