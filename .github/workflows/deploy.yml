@@ -3,6 +3,9 @@ name: Deploy 小满仓库助手
 on:
   push:
     branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
   workflow_dispatch:
 
 permissions:
@@ -114,8 +117,12 @@ jobs:
         run: |
           tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
           if [[ "$tip" != "$GITHUB_SHA" ]]; then
-            printf 'Skipping %s because main is now at %s\n' "$GITHUB_SHA" "$tip"
-            exit 0
+            current=$(python3 deploy/check-release-current.py "$tip")
+            if [[ "$current" != 'true' ]]; then
+              printf 'Skipping %s because main has newer application code at %s\n' "$GITHUB_SHA" "$tip"
+              exit 0
+            fi
+            printf 'Continuing %s: later commits did not change backend or frontend\n' "$GITHUB_SHA"
           fi
 
           : "${MINIWMS_DEPLOY_HOST:?Set the deployment host repository variable}"

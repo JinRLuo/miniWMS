@@ -124,5 +124,63 @@ class PublisherArtifactTest(unittest.TestCase):
                 publisher.download_artifact(self.request, self.root / "rejected.zip")
 
 
+class PublisherDeploymentTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.releases = self.root / "releases"
+        self.previous = self.releases / ("a" * 40)
+        self.previous.mkdir(parents=True)
+        (self.previous / "miniwms.jar").write_bytes(b"old jar")
+        (self.previous / "release.json").write_text(json.dumps({"backendTree": "b" * 40, "files": {}}))
+        (self.root / "current").symlink_to(self.previous.relative_to(self.root))
+        self.release = self.releases / ("c" * 40)
+
+    def publish(self, backend_tree, fail_health=False):
+        manifest = {"revision": self.release.name, "backendTree": backend_tree, "files": {}}
+
+        def receive(_source, stage):
+            (stage / "miniwms.jar").write_bytes(b"new jar")
+            (stage / "release.json").write_text(json.dumps(manifest))
+            return manifest
+
+        with patch.object(publisher, "ROOT", self.root), \
+             patch.object(publisher, "RELEASES", self.releases), \
+             patch.object(publisher, "SITE", "wms.example.com"), \
+             patch.object(publisher, "receive_release", side_effect=receive), \
+             patch.object(publisher, "start_backend") as start, \
+             patch.object(publisher, "wait_for_backend") as wait, \
+             patch.object(publisher, "check_public_release", side_effect=RuntimeError("unhealthy") if fail_health else None):
+            if fail_health:
+                with self.assertRaisesRegex(RuntimeError, "unhealthy"):
+                    publisher.main()
+            else:
+                publisher.main()
+            return start, wait
+
+    def test_frontend_only_release_switches_assets_without_restarting_backend(self):
+        start, wait = self.publish("b" * 40)
+        start.assert_not_called()
+        wait.assert_called_once_with()
+        self.assertEqual((self.root / "current").resolve(), self.release)
+
+    def test_backend_change_recreates_api(self):
+        start, wait = self.publish("d" * 40)
+        start.assert_called_once_with(self.release)
+        wait.assert_not_called()
+        self.assertEqual((self.root / "current").resolve(), self.release)
+
+    def test_failed_frontend_release_rolls_back_without_restarting_backend(self):
+        start, _ = self.publish("b" * 40, fail_health=True)
+        start.assert_not_called()
+        self.assertEqual((self.root / "current").resolve(), self.previous)
+
+    def test_failed_backend_release_restores_previous_api(self):
+        start, _ = self.publish("d" * 40, fail_health=True)
+        self.assertEqual([call.args[0] for call in start.call_args_list], [self.release, self.previous])
+        self.assertEqual((self.root / "current").resolve(), self.previous)
+
+
 if __name__ == "__main__":
     unittest.main()
