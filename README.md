@@ -6,7 +6,7 @@
 
 新增原生微信小程序，用于承接手机端的扫码出入库、库存查询、出入库记录和个人设置；管理员工作台提供库存概览、预警与最近 7 天趋势，操作员仅开放本人工作范围。支持在零食仓库和鱼胶仓库之间切换，移库入口保持隐藏。电脑端继续负责规格、货架、账号和完整报表管理。
 
-使用微信开发者工具导入 `miniprogram/`，设置自己的 AppID 后直接编译，无需构建 npm。默认连接现有 HTTPS 服务，上线前须配置 request 合法域名并完成真机验收。现有格子标签可在小程序内扫描；若要微信直接扫码后进入小程序，还需配置微信平台的普通链接二维码规则。H5 入口暂时保留。详细说明见 [小程序开发、联调与发布](miniprogram/README.md)。
+使用微信开发者工具导入 `miniprogram/`，设置自己的 AppID 后直接编译，无需构建 npm。在 `app/config.js` 中配置自己的 HTTPS 服务，上线前须配置 request 合法域名并完成真机验收。现有格子标签可在小程序内扫描；若要微信直接扫码后进入小程序，还需配置微信平台的普通链接二维码规则。H5 入口暂时保留。详细说明见 [小程序开发、联调与发布](miniprogram/README.md)。
 
 小程序打开后自动使用微信身份登录，不需要登录或退出按钮，不请求手机号，也不调用手机号付费接口。默认首次登录创建待授权账号，后端禁止其访问全部仓库业务接口。用户将待授权页的账号编号告知管理员；管理员在 PC「账号管理」按编号查找、核对身份，将「账号状态」设为「已启用」，再勾选可访问的仓库，用户刷新授权状态后即可使用。所有新用户默认没有任何仓库权限；后端设置 `WMS_WECHAT_REQUIRE_APPROVAL=false` 仅自动审核新账号并设置操作员角色，仍须管理员分配仓库；默认 `true`。开关只影响新账号，不会覆盖已有账号的角色、授权或停用状态；恢复为 `true` 后，之前自动授权的账号仍保留权限，需要时由管理员撤销。取消某个仓库的勾选会立即撤销该仓库权限；取消全部勾选后显示等待仓库授权。撤销权限或停用由后端实时校验。后端需配置 `WMS_WECHAT_APP_ID` 和 `WMS_WECHAT_APP_SECRET`，AppSecret 只保存在服务端。历史账号数据、库存、微信账号编号及授权状态保留；密码登录已关闭。Flyway V10 新增用户与仓库的授权关系，升级时为已有获审核账号保留全部现有仓库的访问范围，待审核及后续新增账号不分配仓库。管理员角色同样按仓库授权访问业务数据，即使没有仓库权限也能进入账号管理分配权限。Flyway V6 新增临时登录码表，V7 增加员工姓名设置状态。配置及验收步骤见上方小程序说明。
 
@@ -22,25 +22,14 @@
 
 登录码绑定发起登录的浏览器会话，五分钟过期、一次消费；手机上必须主动确认，浏览器建立会话时会轮换会话 ID 和 CSRF 凭据，并再次读取账号权限。刷新会作废旧码，撤权或停用后不能确认或完成登录。二维码生成按会话及请求来源限频。登录不会自动合并旧账号。网页首次扫码认证后必须填写员工姓名（昵称），保存前后端只开放自身状态、姓名设置和退出，不开放业务数据。姓名可在网页或小程序的「个人设置」修改，保存到同一账号，操作人编号、角色及单位偏好不变；小程序依旧只通过微信登录，不提供密码功能。
 
-## 本地运行并连接云端 MySQL
+## 本地开发
 
-需要 Java 17+、Maven 和 Node.js 20+。以下命令从仓库根目录运行。连接服务器需要可用的 `ssh aliapp` 配置。
-
-在第一个终端打开隧道并保持运行。
+需要 Java 17+、Maven 和 Node.js 20+。从仓库根目录分别启动后端和前端：
 
 ```sh
-bash deploy/mysql-tunnel.sh
-```
-
-在第二个终端启动后端。首次连接时，Flyway 会建表。旧初始化账号保留用于历史数据归属，不能通过密码登录；首次部署空库时需由运维为已通过微信认证的员工账号授予管理员权限。
-
-```sh
-source .env.cloud
 cd backend
 mvn spring-boot:run
 ```
-
-在第三个终端启动前端。
 
 ```sh
 cd frontend
@@ -48,64 +37,31 @@ npm ci
 npm run dev
 ```
 
-打开 [PC 管理后台](http://localhost:5173/admin) 或 [手机工作台](http://localhost:5173/m)。
+打开 [PC 管理后台](http://localhost:5173/admin) 或 [手机工作台](http://localhost:5173/m)。默认使用本地 H2 数据库，数据保存在 `backend/data`；设置 `WMS_DEMO=true` 可在空库写入演示商品和库存。微信登录仍需配置自己的服务端凭据，并让网页与小程序连接同一测试后端。首次使用需由维护者为已通过微信认证的账号授予管理员权限。
 
-生产数据库位于 `aliapp` 上的独立 `miniwms-mysql-1` 容器。数据库名为 `miniwms`，应用账号为 `miniwms_app`，权限限定在该库。隧道每次启动都会查询容器的当前地址，默认监听本机 `127.0.0.1:13306`；连接的是生产数据，需要隔离开发数据时使用下方 H2 演示模式。`.env.cloud` 权限为 0600，已被 Git 忽略。数据库地址和端口可通过 `WMS_DB_URL` 调整。隧道脚本也接受 SSH 别名、本机端口、MySQL 容器名三个位置参数。
+连接独立开发 MySQL 时，通过 `WMS_DB_URL`、`WMS_DB_USER` 和 `WMS_DB_PASSWORD` 提供配置。开发与生产数据应隔离，环境文件不得提交到 Git。
 
-## 使用本地演示数据
+## 部署配置
 
-在另一个后端实例中使用内置 H2。保持默认数据库地址即可将演示数据保存在 `backend/data`。另开前端终端执行上方命令。
+根目录 `compose.yaml` 用于从源码构建服务；[运行配置](deploy/compose.runtime.yaml) 用于运行预先构建的发布制品。数据库、Redis、微信凭据和公开站点地址由环境变量提供，具体要求见配置中的必填变量。将 `WMS_PUBLIC_URL` 设置为自己的 HTTPS 站点根地址后，再生成货架二维码。
 
-```sh
-cd backend
-WMS_DEMO=true mvn spring-boot:run
-```
+[Nginx 示例](deploy/nginx/README.md) 支持独立入口代理、HTTPS 和真实客户端 IP 转发。模板必须先使用环境专属参数渲染，不能直接作为线上配置使用。
 
-演示模式会在空库写入样例商品和库存。页面仍需微信扫码认证，需配置服务端微信凭据并保证小程序与网页连接同一后端；隔离的自动验收使用仅在测试类路径中的微信接口替身。
-
-## 手机扫码和部署
-
-将 `WMS_PUBLIC_URL` 设置为手机可访问的 HTTPS 站点根地址，再生成或打印货架层二维码。站内扫码使用设备摄像头。也可使用手机系统相机扫描标签，登录后直接打开对应货架层。
-
-线上入口为 [wms.piuiq.com](https://wms.piuiq.com)。`alifrp`（`8.134.203.247`）上的 Nginx 将 TCP 80、443 经内网转发到 `aliapp`（`172.24.182.10`）。应用机终止 HTTPS，提供静态页面，再将 API 请求转发到 `127.0.0.1:18089`。应用机公网 `8.163.39.133` 是备用入口，可将同一域名的 A 记录切换到该地址；两条链路共用应用、数据库、会话和证书。配置与切换命令见 [Nginx 部署说明](deploy/nginx/README.md)。
-
-生产使用 [运行配置](deploy/compose.runtime.yaml)，包含 API、MySQL 8.0.45 和 Redis；数据库和 Redis 不发布主机端口。运行镜像由服务器 `.env` 指定并固定为已校验的本地镜像，Compose 不自动拉取。MySQL 凭据保存在 `/opt/miniwms/.mysql.env`，应用连接参数在 `/opt/miniwms/.app.env`，文件权限均为 0600。目录和数据卷需持久保存。
-
-根目录 `compose.yaml` 用于从源码构建整套服务。设置 `WMS_DB_PASSWORD`、`WMS_DB_ROOT_PASSWORD`、`WMS_REDIS_PASSWORD`、`WMS_ADMIN_PASSWORD` 和 `WMS_PUBLIC_URL` 后执行 `docker compose up --build -d`；Web 容器只发布回环端口 `18089`，外层 HTTPS 反向代理连接该端口。它与线上直接运行发布 JAR 的运行配置是两种部署方式。
-
-原域名 `wms.zoomzoom.team` 保留页面和二维码跳转，路径及查询参数原样带到新域名；旧 API 返回 503，旧应用已停止、旧库 WMS 账号已锁定。用户需在新域名重新登录，账号及业务数据保持一致。新站接收写入后，恢复旧站前必须先反向迁移最新数据库，不能直接启动旧应用使用旧数据。
+公开仓库只保留通用配置和使用方法。生产 IP、SSH 别名、网络拓扑、证书及备份记录、渲染后的配置和运维操作记录应保存在私有运维资料中，不要提交到本仓库。`deploy/private/` 已被忽略，可用于本地配置，但不是备份或密钥管理系统。
 
 ## Redis 会话与缓存
 
-生产环境启用 `redis` Spring Profile，通过 Spring Session 将登录会话保存在 Redis。服务端会话闲置 15 天后过期，浏览器 `JSESSIONID` Cookie 也持久保存 15 天；关闭浏览器、重启后端或重新发布应用后可继续使用尚未过期的登录。首次从内存会话切换至 Redis 时需重新登录一次。主动退出会删除 Redis 会话，历史密码会话及缺少登录来源的旧会话在升级后失效，需重新使用微信登录；账号停用会在下次请求时使会话失效。微信账号的角色及授权状态从数据库实时重载，授权后可直接刷新进入，取消授权后只可查看自身登录状态或退出。
+启用 `redis` Spring Profile 后，会话保存在 Redis；默认闲置 15 天过期，登录 Cookie 同样持久保存 15 天。重启或发布应用后可继续使用未过期会话。首次由内存会话切换到 Redis 需重新登录，主动退出会删除会话，账号停用或撤权由服务端实时校验。
 
-仓库基础信息缓存 5 分钟，格子二维码 PNG 缓存 1 天，二维码缓存键包含完整扫码地址，变更站点地址后会生成新的二维码。库存数量、商品库存汇总、流水、报表和账号权限继续实时查询。会话使用 `miniwms:session:v1` 命名空间，缓存使用 `miniwms:cache:v1:` 前缀，均设置过期时间。
+本地开发默认使用内存会话。验证 Redis 时设置 `SPRING_PROFILES_ACTIVE=redis`、`WMS_REDIS_HOST`、`WMS_REDIS_PORT` 和 `WMS_REDIS_PASSWORD`；可通过 `WMS_REDIS_DATABASE`、`WMS_REDIS_SESSION_NAMESPACE`、`WMS_REDIS_CACHE_PREFIX` 隔离环境。
 
-服务器使用独立 Redis 8.2.11 容器、内网 Docker 网络和随机密码，不发布主机端口；开启 AOF 持久化，数据保存在 `miniwms_redis-data` Docker 卷。Redis 内存上限 128 MiB，容器上限 256 MiB，使用 `noeviction` 避免自动淘汰登录会话。运行配置保存在 `/opt/miniwms/compose.runtime.yaml`，Redis 配置位于 `/opt/miniwms/redis/redis.conf`，应用连接参数位于仅 root 可读的 `/opt/miniwms/.app.env`。配置和密码请勿提交到 Git。
+仓库基础信息缓存 5 分钟，格子二维码缓存 1 天；库存、流水、报表和账号权限实时查询。Redis 部署应启用持久化，并使用 `noeviction` 避免淘汰登录会话。
 
-线上 Redis 已完成配置。[Redis 安装脚本](deploy/install-redis.py) 用于已有 `/opt/miniwms` 环境的 Redis 配置更新，会备份原配置并仅启动 Redis；它不负责初始化 MySQL、安装运行镜像或恢复数据库，完整部署需先准备上述独立数据库及运行环境。备份保存在 `/opt/miniwms/backups/before-redis-*`。
+## 持续集成与运维
 
-本地开发默认使用内存会话，不依赖 Redis。需要验证生产模式时，设置 `SPRING_PROFILES_ACTIVE=redis` 以及 `WMS_REDIS_HOST`、`WMS_REDIS_PORT`、`WMS_REDIS_PASSWORD`，再启动后端。可选参数 `WMS_REDIS_DATABASE`、`WMS_REDIS_SESSION_NAMESPACE`、`WMS_REDIS_CACHE_PREFIX` 用于隔离环境。使用根目录 `compose.yaml` 部署时，还须设置 `WMS_REDIS_PASSWORD`，Compose 会自动启用 Redis Profile 并启动独立 Redis 容器。
+GitHub Actions 执行测试、构建和发布。启用发布前，由仓库维护者在 GitHub Variables/Secrets 中配置目标主机、固定的 SSH 主机公钥和部署私钥；具体变量名见工作流。服务端的发布接收器应使用受限账号，并在私有环境中配置目标站点。发布健康检查失败时恢复上一应用版本，数据库迁移须兼容上一版本。
 
-## GitHub Actions 自动发布
-
-推送或合并到 `main` 后，GitHub Actions 会运行后端及部署接收器测试、构建前端，并上传保留一天的发布制品。受限 SSH 只传递小型发布请求，应用机通过 HTTPS 并行下载制品，避免跨云 SSH 大文件传输缓慢；也可在 Actions 的 **Deploy 小满仓库助手** 页面从 `main` 手动触发。
-
-请求携带发布包大小、SHA256、提交号和 GitHub 生成的短时下载地址。应用机只允许 HTTPS 的 GitHub Azure Blob 制品存储地址，不跟随重定向，并限制请求、下载及解压大小；校验发布包和各文件哈希后才切换版本。GitHub Token 只留在 Actions，应用机只收到单份制品的短时下载地址。下载机制使用 [GitHub 官方制品 API](https://docs.github.com/en/rest/actions/artifacts#download-an-artifact)。原压缩包经 SSH 直接输入的方式仍兼容。
-
-仓库变量 `MINIWMS_DEPLOY_HOST` 设为应用机公网 IP `8.163.39.133`，`MINIWMS_DEPLOY_KNOWN_HOSTS` 保存该 IP 对应的 SSH 主机公钥。Actions 直接连接应用机，发布流量不经过入口机。仓库 Secret `MINIWMS_DEPLOY_KEY` 保存专用部署私钥。服务器上的 `miniwms-deploy` 用户通过 SSH 强制命令运行 `/usr/local/sbin/miniwms-deploy`，包装命令以 Python 3.11 运行 [发布脚本](deploy/publish-release.py)。健康检查域名默认是 `wms.piuiq.com`，可由包装命令设置 `WMS_DEPLOY_SITE`。生产 Compose 配置允许通过 `WMS_RELEASE_JAR` 指定后端 JAR。数据库连接配置存放在服务器的 `/opt/miniwms/.app.env`。
-
-发布串行执行。后端代码有变更时会更新 API 容器。发布后校验 PC 页面、扫码页面、静态资源和 API，健康检查失败会恢复上一应用版本。Flyway 在 API 启动时执行数据库迁移，新增迁移需要兼容上一应用版本。
-
-Actions 会通过自部署 Bark 服务 `https://bark.zoomzoom.team` 发送带 GitHub 图标的部署结果通知：部署和健康检查成功时发送「小满仓库助手 部署成功」，构建、发布或健康检查失败时发送「小满仓库助手 部署失败」。内容包含仓库、分支和提交号，点击可打开本次 Actions 运行页面。请先在 Bark App 中添加该服务器，再将该服务器对应的设备 Key 保存为仓库 Secret `BARK_DEVICE_KEY`（Settings → Secrets and variables → Actions → New repository secret），只填写 Key，不包含服务器地址。因提交过期而跳过部署时不发送通知；未配置 Key 时会显示警告并跳过通知，通知发送失败不影响部署结果。
-
-## 数据备份
-
-应用机的 `miniwms-backup.timer` 每天上海时间 03:30 后十分钟内执行 [备份脚本](deploy/backup-mysql.sh)。它在 `/opt/miniwms/backups/mysql` 保存一致性 SQL 备份、SHA256 和运行配置，保留七天每日备份及四周周日备份。配置归档包含密码，仅 root 可读。
-
-每次备份通过专用 SSH 密钥传到旧机的 `/opt/miniwms/backups/aliapp-daily`，异机保留 31 天。接收账号强制运行 [接收脚本](deploy/receive-backup.py)，只允许上传两份有大小限制的备份文件，没有交互式 shell 或端口转发权限；数据库 SQL 不会在旧机自动执行。
-
-可用 `systemctl start miniwms-backup.service` 手动备份，使用 `systemctl status miniwms-backup.service` 和 `journalctl -u miniwms-backup.service` 检查结果。正式迁移已验证生成的备份可恢复，并对全部业务表的数据、结构、自增序号及库存汇总进行一致性核对。恢复操作应在维护窗口或独立数据库中进行。
+`deploy/` 提供数据库备份、接收及恢复验证所需的辅助脚本。备份目的地、执行计划和恢复操作由维护者在私有运维资料中管理，含配置或业务数据的备份不得进入 Git。
 
 ## 仓库与鱼胶库存
 

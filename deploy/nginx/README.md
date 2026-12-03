@@ -1,55 +1,46 @@
-# 小满仓库助手 入口与 HTTPS 配置
+# Nginx 配置示例
 
-默认入口为 `wms.piuiq.com`（`8.134.203.247`），Nginx 通过内网将 TCP 80、443 转发至应用机 `172.24.182.10`。应用机公网地址为 `8.163.39.133`，用于备用直连及发布。
+这里是可复用模板，不包含生产主机、域名或运维记录。真实参数与生成文件应保存在私有位置，不能提交到 Git。应用部署目录以 `/opt/miniwms` 为示例，可按环境调整。
 
-2026 年 11 月 28 日已完成 WMS 应用及独立数据库迁移。默认入口和应用机公网直连均通过证书、前端文件校验和、API 及 HTTP 308 跳转检查。证书有效期至 2027 年 2 月 25 日，应用机 `certbot-renew.timer` 及重载钩子已启用，`certbot renew --dry-run --cert-name wms.piuiq.com` 续期演练通过。旧站仅保留页面、二维码跳转和证书续期，旧 API 返回 503。
+## 渲染
 
-## 配置文件
-
-| 文件 | 主机及目标路径 | 用途 |
-| --- | --- | --- |
-| `ingress.conf` | alifrp，`/etc/nginx/nginx.conf` | 一名 worker，直接透传 80、443，不终止 TLS，不保留原 NAS 443 路由 |
-| `app-nginx.conf` | aliapp，`/etc/nginx/nginx.conf` | 应用机主配置，加载 `conf.d`，一名 worker |
-| `app-http-bootstrap.conf` | aliapp，`/etc/nginx/conf.d/wms.piuiq.com.conf` | 签发证书前的 HTTP 维护页及 ACME webroot |
-| `app-maintenance.conf` | aliapp，同一路径，替换 HTTP 初始化配置 | 证书签发后的 HTTPS 维护页、HTTP 跳转及 ACME webroot |
-| `app-production.conf` | aliapp，同一路径，当前生效 | 正式 HTTPS 站点、HTTP 跳转及 ACME webroot |
-| `site.inc` | aliapp，`/opt/miniwms/nginx/site.inc` | 当前发布静态页面、资源缓存及回环 API 代理 |
-| `app-preview.conf` | aliapp，`/etc/nginx/conf.d/miniwms-preview.conf` | 仅监听回环地址的 HTTPS 18443 验收入口 |
-| `maintenance.html` | aliapp，`/var/www/miniwms-maintenance/index.html` | 维护时以 HTTP 503 返回稍后重试提示 |
-| `reload-nginx` | aliapp，`/etc/letsencrypt/renewal-hooks/deploy/reload-nginx` | 证书续期成功后校验配置并重新加载 Nginx，安装权限为 0700 |
-| `legacy-http.conf` | zoomzoom，`/opt/miniwms/nginx/http.conf` | 旧域名 HTTP 入口及 ACME 校验 |
-| `legacy-https.conf` | zoomzoom，`/opt/miniwms/nginx/https.conf` 和 `/usr/local/nginx/conf/conf.d/miniwms.conf` | 旧域名 HTTPS 入口及 ACME 校验，配合原续期任务 |
-| `legacy-site.inc` | zoomzoom，`/opt/miniwms/nginx/site.inc` | GET、HEAD 页面以 302 跳到新域名并保留路径及参数；API 和其他写入请求返回 503 |
-
-HTTP 初始化、HTTPS 维护和正式站点配置互相替换，不能同时加载。证书必须先签发成功，才能启用引用 `/etc/letsencrypt/live/wms.piuiq.com/` 的 HTTPS 配置。
-
-ACME webroot 为 `/var/lib/miniwms-acme`。证书和续期任务留在应用机；入口只转发 TCP。维护时替换应用机站点配置并执行 `nginx -t && systemctl reload nginx`，始终保留 HTTP 校验路径和证书配置。重载后待新 worker 接管，再执行健康检查。
-
-## 备用入口
-
-在不修改 DNS 的情况下，可分别检查两条链路：
+设置 `WMS_SITE`（DNS 主机名）、`WMS_APP_PRIVATE_IP`（应用机 IPv4 地址）、`WMS_INGRESS_PRIVATE_IP`（入口机 IPv4 地址），然后运行：
 
 ```sh
-curl --resolve wms.piuiq.com:443:8.134.203.247 https://wms.piuiq.com/admin
-curl --resolve wms.piuiq.com:443:8.163.39.133 https://wms.piuiq.com/admin
+python3 deploy/nginx/render-config.py --output deploy/private/nginx
 ```
 
-入口故障或需要减少入口流量时，将 `wms.piuiq.com` 的 A 记录切到 `8.163.39.133`，继续使用相同 HTTPS 域名。当前 DNS TTL 为 900 秒，已有缓存和连接会延迟切换生效。无需复制数据库、重新部署应用或重新签发证书。
+也可使用 `--site`、`--app-ip`、`--ingress-ip` 参数。旧站跳转模板仅在额外设置 `WMS_LEGACY_SITE` 或 `--legacy-site` 时生成。不要直接安装带 `@@...@@` 占位符的模板。
 
-入口机的 200 Mbps 为带宽上限，20 GB 流量额度及其他 FRP 使用量需在阿里云核对。本次未配置云侧费用预警或 DNS 自动切换，额度用尽不会触发本部署自动切换。
+## 配置用途
 
-## 端口与 FRP
+| 文件 | 用途 |
+| --- | --- |
+| `ingress.conf` | 入口 Nginx 主配置，TCP 转发并发送 PROXY protocol |
+| `app-nginx.conf` | 应用 Nginx 主配置，记录客户端 IP 和直接对端 IP |
+| `app-realip.conf` | 应用 `conf.d` 中的配置，仅信任入口机的 PROXY protocol 地址 |
+| `app-production.conf` | 正式站点，安装为应用 `conf.d` 下的单个站点文件 |
+| `app-http-bootstrap.conf` / `app-maintenance.conf` | 初始化或维护站点，与正式站点三选一 |
+| `site.inc` | 应用站点公共配置，安装到 `/opt/miniwms/nginx/site.inc` |
+| `app-preview.conf` | 可选的回环 HTTPS 验收站点 |
+| `legacy-*.conf` / `legacy-site.inc` | 可选旧站跳转；旧 API 返回维护响应 |
+| `maintenance.html` / `reload-nginx` | 维护页面及证书续期后的检查/重载钩子 |
 
-NAS 的 `nas-nginx-tcp` 映射已从 `/volume1/applications/frp/config/frpc.toml` 移除，并重启该客户端以释放 443。其他客户端和入口机 `frps` 服务保留。
+渲染器只输出 `.conf` 和 `.inc`；维护页面和重载钩子按需从本目录复制。不要将所有生成的 `.conf` 一起放进 `conf.d`：主配置、旧站和互斥的站点配置须分别选择安装。
 
-入口机 FRPS 配置中的 `allowPorts` 已移除 80、443，防止后续启动时重新占用。现有 `frps` 进程未重启，新白名单在下次服务启动时生效；当前两个端口由 Nginx 持有。
+## 真实客户端 IP
 
-公网访问及 HTTP 证书校验需要阿里云安全组放行入口机 TCP 80、443。应用机需要允许来自入口机的私网 80、443；备用直连也需要放行应用机公网 80、443。
+入口的公网 80/443 接收普通 HTTP/TLS，转发到应用机内网地址的 18080/18444，并附带 PROXY protocol。应用机的公网 80/443 保留普通协议，支持直接访问；回环验收端口也不使用 PROXY protocol。
 
-## 变更备份
+应用 Nginx 通过 `app-realip.conf` 的精确入口地址恢复 `$remote_addr`。访问日志以真实客户端地址开头，`peer=` 保留直接对端地址。向 API 转发时覆盖 `X-Forwarded-For` 和 `X-Real-IP`，不拼接客户端自报的地址；对外端口按 HTTP/HTTPS 传递 80/443，避免泄漏内部监听端口。Java 应用若需在 `getRemoteAddr()` 中使用该地址，还需单独配置对可信反向代理的支持。
 
-- 入口机原 Nginx、日志轮转和 FRPS 配置：`/root/miniwms-ingress-backups/20261127-225849/`。
-- 应用机原 Nginx 配置：`/root/miniwms-ingress-backups/20261127-225849/`。
-- NAS 原客户端配置：`/volume1/applications/frp/config/frpc.toml.backup-miniwms-20261127-225946`，包含认证信息，仅 root 可读，不复制到仓库。
+内网专用端口应只允许入口机连接，不应映射到公网。不要将可信源扩展为整个内网或 `0.0.0.0/0`。应用 Nginx 需要 HTTP realip 模块，入口需要 stream 模块。
 
-如需恢复 NAS 公网 443，先停止或调整入口 Nginx 的 443 监听，再恢复 NAS 客户端映射。若 FRPS 已加载新白名单，还需恢复白名单中的 443，校验并重启 FRPS；该重启会影响其他 FRP 连接，恢复前核对。
+## 更新与验证
+
+1. 在私有位置备份原配置。先安装应用端主配置、realip 配置、站点配置及公共 include，检查 `nginx -t` 后平滑重载。
+2. 从入口机验证新内网监听可以接收带 PROXY protocol 的 HTTP 和 HTTPS 请求，再切换入口上游端口并启用 `proxy_protocol on`，检查配置后平滑重载。
+3. 验证入口访问、应用公网直连、HTTP 跳转、静态资源、API 和日志。伪造 `X-Forwarded-For` 不应改变日志中的真实来源。
+4. 如需回滚，先恢复入口原配置并重载，再恢复应用端配置。不要先移除仍被入口使用的监听端口。
+
+真实主机清单、回滚备份位置、证书有效期和操作结果只记录在私有运维资料中。

@@ -10,3 +10,6 @@ __pycache__/
 *.pyc
 
 .env.*
+
+# Environment-specific deployment records and rendered configuration
+deploy/private/

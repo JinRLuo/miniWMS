@@ -32,7 +32,7 @@ WMS_WECHAT_APP_SECRET=你的小程序AppSecret
 WMS_WECHAT_REQUIRE_APPROVAL=true
 ```
 
-生产环境将配置写入服务器 `/opt/miniwms/.app.env`，保持仅服务管理员可读，再更新 API 容器配置。不要把 AppSecret 放入小程序代码、Git 或聊天记录。根目录 Compose 已传递以上变量，运行配置通过 `.app.env` 加载。未配置 AppID 或 AppSecret 时，仅微信登录接口返回明确的未配置错误，网页登录码也无法生成，需先完成服务端微信配置。
+生产配置通过私有环境文件或密钥管理服务提供，保持仅服务管理员可读，再更新 API 容器配置。不要把 AppSecret 放入小程序代码、Git 或聊天记录。根目录 Compose 已传递以上变量，运行配置通过 `.app.env` 加载。未配置 AppID 或 AppSecret 时，仅微信登录接口返回明确的未配置错误，网页登录码也无法生成，需先完成服务端微信配置。
 
 ### 新用户管理员授权开关
 
@@ -40,16 +40,11 @@ WMS_WECHAT_REQUIRE_APPROVAL=true
 
 开关只在创建账号时生效。已有待授权、已撤权或停用账号仍须由管理员处理，不会因关闭开关而恢复权限；已有管理员也不会降为操作员。恢复为 `true` 后，新用户重新进入待授权页，之前自动授权的账号继续保留操作员权限，需要时在 PC「账号管理」撤销授权或停用。切换此开关无需数据库迁移或重新上传小程序；部署本次仓库授权功能仍须运行 V10 迁移，并同步更新网页与小程序。
 
-首次使用需先部署支持此配置的后端。切换时修改服务器 `/opt/miniwms/.app.env` 中的值，然后在服务器执行以下命令，重建 API 容器以加载环境变量（仅 `restart` 不会更新容器环境变量）：
+首次使用需先部署支持此配置的后端。切换时更新后端环境变量，并重建 API 容器使其生效；仅重启容器不会更新环境变量。
 
-```sh
-cd /opt/miniwms
-docker compose -f compose.runtime.yaml up -d --force-recreate --no-deps api
-```
+需要自动审核新账号时设为 `false`；恢复人工审核时设为 `true`，再次更新容器配置。两种配置下，新用户均需管理员另行分配仓库。提交审核时如实说明微信自动登录和当前访问方式。
 
-需要自动审核新账号时设为 `false`；恢复人工审核时设为 `true`，再次执行上述命令。两种配置下，新用户均需管理员另行分配仓库。提交审核时如实说明微信自动登录和当前访问方式。
-
-在微信公众平台将 `https://wms.piuiq.com` 配置为 request 合法域名。后端需可访问 `api.weixin.qq.com` 的 HTTPS 接口。微信身份登录不需要开通手机号快速验证能力；其他平台设置及隐私指引按小程序实际处理的信息配置。
+在微信公众平台将自己的 HTTPS 服务地址配置为 request 合法域名。后端需可访问 `api.weixin.qq.com` 的 HTTPS 接口。微信身份登录不需要开通手机号快速验证能力；其他平台设置及隐私指引按小程序实际处理的信息配置。
 
 协议依据微信官方的 [小程序登录](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html) 和 [登录凭证校验](https://developers.weixin.qq.com/miniprogram/dev/server/API/user-login/api_code2session.html)。身份验证只调用 `code2Session`，不向客户端暴露微信会话密钥。网页登录码另使用官方的 [稳定版凭据](https://developers.weixin.qq.com/miniprogram/dev/server/API/mp-access-token/api_getstableaccesstoken.html) 和 [小程序码接口](https://developers.weixin.qq.com/miniprogram/dev/server/API/qrcode-link/qr-code/api_getunlimitedqrcode.html)。
 
@@ -89,9 +84,9 @@ Flyway V4 保存账号授权状态、可选历史手机号、登录来源及微�
 2. 确认 `project.config.json` 的 `appid` 为自己的小程序 AppID，并与后端配置一致。真机预览、体验版、上传与发布需要相应开发者权限。小程序代码不需要 AppSecret，后端校验需要配置它。
 3. 直接编译即可，无需安装依赖或执行「构建 npm」。
 
-接口地址在 [app/config.js](app/config.js)。`develop`、`trial`、`release` 默认都连接 `https://wms.piuiq.com`；修改 `develop` 可连接本地演示后端，体验版和正式版继续使用生产地址。小程序只提交微信登录码，由后端校验微信身份。客户端本地只保存会话及按账号隔离的未确认库存请求。
+接口地址在 [app/config.js](app/config.js)。请分别配置 `develop`、`trial`、`release` 的服务地址，使开发与生产环境隔离。小程序只提交微信登录码，由后端校验微信身份。客户端本地只保存会话及按账号隔离的未确认库存请求。
 
-在小程序后台将 `https://wms.piuiq.com` 配置为 **request 合法域名**，然后上传代码、生成体验版并在手机微信验收。接口通过 `wx.request` 使用 Cookie 会话，显式保存并发送 `JSESSIONID`、`XSRF-TOKEN` 和 `X-XSRF-TOKEN`；登录后重新获取 CSRF 凭据，401 自动进入连接页恢复身份，不自动重发原业务写入。Cookie 与待确认请求按服务器地址隔离。
+在小程序后台将自己的 HTTPS 服务地址配置为 **request 合法域名**，然后上传代码、生成体验版并在手机微信验收。接口通过 `wx.request` 使用 Cookie 会话，显式保存并发送 `JSESSIONID`、`XSRF-TOKEN` 和 `X-XSRF-TOKEN`；登录后重新获取 CSRF 凭据，401 自动进入连接页恢复身份，不自动重发原业务写入。Cookie 与待确认请求按服务器地址隔离。
 
 接口字段依据微信的 [wx.request 类型定义](https://github.com/wechat-miniprogram/api-typings/blob/master/types/wx/lib.wx.api.d.ts) 实现；域名、HTTPS 等要求参见 [微信网络能力说明](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/network.html)。
 
