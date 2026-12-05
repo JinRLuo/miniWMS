@@ -6,9 +6,22 @@ const tabs = [
   { key: 'history', text: '记录', icon: 'history' },
 ]
 Component({
-  data: { selected: 'home', tabs: tabs.filter(tab => !tab.admin) },
+  data: { selected: '', tabs: tabs.filter(tab => !tab.admin) },
+  lifetimes: {
+    attached() {
+      const pages = getCurrentPages()
+      const current = pages[pages.length - 1]
+      const tab = tabs.find(item => current && current.route === 'pages/' + item.key + '/index')
+      const user = getApp().user
+      this.update(tab ? tab.key : '', user && user.role)
+    },
+  },
   methods: {
-    update(selected, role) { this.setData({ selected, tabs: tabs.filter(tab => !tab.admin || role === 'ADMIN') }) },
+    update(selected, role) {
+      const admin = role === 'ADMIN'
+      if (this.data.selected === selected && this.data.tabs.some(tab => tab.admin) === admin) return
+      this.setData({ selected, tabs: tabs.filter(tab => !tab.admin || admin) })
+    },
     switchTab(event) {
       const key = event.currentTarget.dataset.key
       if (!this.data.tabs.some(tab => tab.key === key)) return

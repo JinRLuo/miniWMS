@@ -6,6 +6,20 @@ const { fresh, mockWx, instance, loadPage } = require('./helpers')
 
 beforeEach(() => { fresh(); mockWx() })
 
+test('the tab bar starts on the current route and skips identical updates', () => {
+  let definition
+  global.Component = value => { definition = value }
+  global.getCurrentPages = () => [{ route: 'pages/inventory/index' }]
+  global.getApp = () => ({ user: { role: 'ADMIN' } })
+  require('../app/custom-tab-bar/index')
+  const bar = instance({ ...definition.methods, data: definition.data })
+  definition.lifetimes.attached.call(bar)
+  assert.equal(bar.data.selected, 'inventory')
+  assert.equal(bar.data.tabs.length, 4)
+  bar.setData = () => assert.fail('Returning to the same tab should not redraw navigation')
+  bar.update('inventory', 'ADMIN')
+})
+
 test('admin/operator tabs keep permissions, ignore hidden destinations and use local icons', () => {
   let definition
   global.Component = value => { definition = value }

@@ -4,13 +4,23 @@ function warehouseData(app) {
   return { currentWarehouse: warehouse, warehouses: app.warehouses || [], fish,
     slotLabel: fish ? '格子' : '货架层', productLabel: fish ? '规格' : '商品' }
 }
+// A tab can keep its rendered data only while the same account has the same access.
+function syncAccess(page, app) {
+  const user = app && app.user
+  const key = user && user.approved !== false && app.warehouse
+    ? [user.id, user.role, app.warehouse.id].join(':') : null
+  if (page._access && page._access !== key && page.resetView) page.resetView()
+  page._access = key
+}
 async function guard(page, selected, admin = false) {
   try {
     const app = getApp()
     // Selection belongs to navigation, even when the page cannot load its data.
     const bar = selected && page.getTabBar && page.getTabBar()
     if (bar) bar.update(selected, app.user && app.user.role)
+    if (selected) syncAccess(page, app)
     await app.ready()
+    if (selected) syncAccess(page, app)
     if (app.user.approved === false || (selected && !app.warehouse)) {
       app.openPending(app.user.approved === false)
       return null
@@ -20,9 +30,15 @@ async function guard(page, selected, admin = false) {
       return null
     }
     if (bar) bar.update(selected, app.user.role)
-    page.setData(warehouseData(app))
+    if (page._warehouse !== app.warehouse || page._warehouses !== app.warehouses ||
+        !page.data.currentWarehouse || (app.warehouse && page.data.currentWarehouse.id !== app.warehouse.id)) {
+      page.setData(warehouseData(app))
+      page._warehouse = app.warehouse
+      page._warehouses = app.warehouses
+    }
     return app
   } catch (error) {
+    if (selected) syncAccess(page, null)
     page.setData({ error: error.message, loading: false })
     return null
   }
@@ -34,4 +50,4 @@ function openHistory(slotId = '') {
   if (current && current.route === 'pages/history/index') return current.initialize()
   wx.switchTab({ url: '/pages/history/index' })
 }
-module.exports = { guard, warehouseData, openHistory }
+module.exports = { guard, warehouseData, openHistory, syncAccess }

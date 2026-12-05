@@ -16,8 +16,10 @@ function workspace(role, today = () => '2026-11-28') {
         { id: 4, displayName: '其他操作员', active: false }] : [{ id: 5, displayName: '本人', active: true }],
     }
     else if (url.pathname.endsWith('/stock/movements')) data = { rows: [], more: true }
-    else if (url.pathname.endsWith('/reports/summary')) data = { units: [], products: 0, lowStock: 0 }
-    else if (url.pathname.endsWith('/reports/trend')) data = []
+    else if (url.pathname.endsWith('/reports/summary')) data = {
+      units: [], products: 0, lowStock: 0, slots: 0, occupiedSlots: 0, today: today(), zone: 'Asia/Shanghai',
+    }
+    else if (url.pathname.endsWith('/reports/trend') || url.pathname.endsWith('/reports/products')) data = []
     else assert.fail('Unexpected request: ' + url.pathname)
     options.success({ statusCode: 200, data })
   })
@@ -116,6 +118,30 @@ test('history rolls untouched defaults into the new week and preserves custom da
   await history.apply()
   assert.equal(requests.at(-1).searchParams.get('from'), '2026-11-30')
   assert.equal(requests.at(-1).searchParams.get('to'), '2026-12-06')
+})
+
+test('successful search and pagination reveal results while invalid dates keep the filters open', async () => {
+  const requests = workspace('ADMIN')
+  const history = loadPage('pages/history/index')
+  const scrolls = []
+  wx.pageScrollTo = options => scrolls.push(options.scrollTop)
+  await history.initialize()
+  history.toggle()
+  history.input({ currentTarget: { dataset: { field: 'from' } }, detail: { value: '2026-11-30' } })
+  await history.search()
+  assert.equal(history.data.expanded, true)
+  assert.match(history.data.error, /开始日期不能晚于结束日期/)
+  assert.deepEqual(scrolls, [])
+  assert.equal(history.data.appliedRange, '2026-11-23 至 2026-11-29')
+
+  history.input({ currentTarget: { dataset: { field: 'to' } }, detail: { value: '2026-12-06' } })
+  await history.search()
+  assert.equal(history.data.expanded, false)
+  assert.equal(history.data.appliedRange, '2026-11-30 至 2026-12-06')
+  await history.next()
+  assert.equal(requests.at(-1).searchParams.get('page'), '2')
+  assert.equal(history.data.page, 2)
+  assert.deepEqual(scrolls, [0, 0])
 })
 
 test('operator history and dashboard remain personal and discard an old administrator filter', async () => {

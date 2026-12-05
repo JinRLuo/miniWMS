@@ -33,7 +33,7 @@ class WeChatAuthTest {
     @MockitoBean WeChatClient client;
 
     @Test
-    void registrationCreatesOnlyPendingAccessDespiteSpoofedIdentityOrRoleAndRotatesSession() throws Exception {
+    void registrationAllowsDemoOnlyDespiteSpoofedIdentityOrRoleAndRotatesSession() throws Exception {
         var identity = identity();
         when(client.verify("login-code")).thenReturn(identity);
         var old = new MockHttpSession();
@@ -46,6 +46,23 @@ class WeChatAuthTest {
                 .andExpect(jsonPath("$.passwordHash").doesNotExist()).andExpect(jsonPath("$.session_key").doesNotExist()).andReturn();
         var session = (MockHttpSession) result.getRequest().getSession(false);
         assertThat(session).isNotNull(); assertThat(session.getId()).isNotEqualTo(oldId);
+        String demoPath = "/api/auth/wechat/demo-warehouse";
+        mvc.perform(get(demoPath)).andExpect(status().isUnauthorized());
+        mvc.perform(get(demoPath).session(session).param("warehouseId", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.warehouse.name").value("零食演示仓库"))
+                .andExpect(jsonPath("$.warehouse.type").value("GENERAL"))
+                .andExpect(jsonPath("$.products.length()").value(6))
+                .andExpect(jsonPath("$.products[0].name").value("海盐薯片"))
+                .andExpect(jsonPath("$.products[0].quantity").value(48))
+                .andExpect(jsonPath("$.shelves.length()").value(2))
+                .andExpect(jsonPath("$.slots.length()").value(8));
+        mvc.perform(post(demoPath).session(session).with(csrf())).andExpect(status().isForbidden());
+        long userId = json.readTree(result.getResponse().getContentAsByteArray()).get("id").asLong();
+        accounts.saveProfile(userId, new Accounts.Profile("演示验收员工"));
+        session.setAttribute(Security.LOGIN_CHANNEL, Security.WEB);
+        mvc.perform(get(demoPath).session(session)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("请在小程序查看演示仓库"));
+        session.setAttribute(Security.LOGIN_CHANNEL, Security.MINI_PROGRAM);
         for (String path : List.of("/api/warehouses", "/api/stock/context", "/api/stock/movements", "/api/stock/movements.csv",
                 "/api/stock/transfers", "/api/slots/by-code/YJ01-01-01", "/api/slots/resolve/" + UUID.randomUUID(),
                 "/api/products", "/api/reports/summary", "/api/admin/users", "/api/auth/preferences")) {

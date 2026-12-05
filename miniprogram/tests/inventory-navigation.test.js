@@ -10,9 +10,89 @@ beforeEach(() => {
 })
 const tap = dataset => ({ currentTarget: { dataset } })
 const input = value => ({ detail: { value } })
+const spec = (id, variety, headCount, quantity) => ({
+  id, variety, headCount, quantity, name: variety + ' · ' + headCount + '头', sku: 'F' + id,
+  unit: '斤', warningLevel: 1, active: true,
+})
+async function specPage(products) {
+  wx.request = options => options.success({ statusCode: 200, data: options.url.includes('/products') ? products : [] })
+  const page = loadPage('pages/inventory/index')
+  await page.load()
+  page.tab(tap({ tab: 'product' }))
+  return page
+}
+test('variety picker groups all head counts, while search also matches partial names and low stock', async () => {
+  const name = '南澳本港白花胶'
+  const page = await specPage([spec(1, name, 55, 0), spec(2, name, 29.5, 2), spec(3, name + '精选', 8, 3)])
+  assert.deepEqual(page.data.varieties, ['全部品种', name, name + '精选'])
+  page.search(input('南澳本港白花'))
+  assert.equal(page.data.count, 3)
+  page.variety(input('1'))
+  assert.deepEqual(page.data.shown.map(row => row.headCount), [29.5, 55])
+  page.low(input(true))
+  assert.deepEqual(page.data.shown.map(row => row.id), [1])
+  page.low(input(false))
+  page.search(input('29.5'))
+  assert.deepEqual(page.data.shown.map(row => row.id), [2])
+  page.clearSearch()
+  page.variety(input('0'))
+  assert.equal(page.data.count, 3)
+})
+test('spec columns sort in both directions using numeric heads and original weight across g and kg', async () => {
+  const page = await specPage([spec(1, '白花', 10, 1.8), spec(2, '白花', 2.5, 4), spec(3, '安南', 6, 0.5)])
+  const ids = () => page.data.shown.map(row => row.id)
+  const sort = field => page.sortSpecs(tap({ field }))
+  assert.deepEqual(ids(), [3, 2, 1])
+  sort('name')
+  assert.deepEqual(ids(), [1, 2, 3])
+  sort('headCount')
+  assert.deepEqual(ids(), [2, 3, 1])
+  sort('headCount')
+  assert.deepEqual(ids(), [1, 3, 2])
+  sort('quantity')
+  assert.deepEqual(page.data.shown.map(row => row.amount), ['2 kg', '900 g', '250 g'])
+  sort('quantity')
+  assert.deepEqual(ids(), [3, 1, 2])
+})
+test('sort runs before pagination and refresh keeps the selected variety by name until it disappears', async () => {
+  const products = Array.from({ length: 48 }, (_, i) => spec(i + 1, '白花', i + 1, i))
+  const page = await specPage(products)
+  page.variety(input('1'))
+  page.expand(tap({ id: 1 }))
+  page.scrolled({ detail: { scrollTop: 500 } })
+  page.sortSpecs(tap({ field: 'quantity' }))
+  assert.equal(page.data.expandedId, null)
+  assert.equal(page.data.scrollTop, 0)
+  assert.equal(page.data.shown[0].id, 48)
+  assert.equal(page.data.shown.length, 40)
+  page.more()
+  assert.equal(page.data.shown.at(-1).id, 1)
+  products.push(spec(49, '安南', 5, 100))
+  await page.onPullDownRefresh()
+  assert.equal(page.data.varietyIndex, 2)
+  assert.equal(page.data.shown[0].id, 48)
+  products.splice(0, 48)
+  await page.load()
+  assert.equal(page.data.varietyIndex, 0)
+  assert.equal(page.data.shown[0].id, 49)
+})
+test('a dashboard warning clears a previous variety and the picker never filters shelf rows', async () => {
+  const page = await specPage([spec(1, '白花', 10, 0), spec(2, '安南', 4, 0)])
+  page.variety(input('1'))
+  assert.equal(page.data.count, 1)
+  app.lowStockWarehouse = app.warehouse.id
+  await page.load()
+  assert.equal(page.data.varietyIndex, 0)
+  assert.equal(page.data.count, 2)
+  page.variety(input('1'))
+  fixture()
+  await page.load()
+  page.tab(tap({ tab: 'slot' }))
+  assert.equal(page.data.count, 90)
+})
 function fixture() {
   const shelves = [{ id: 10, code: 'G01', name: '门口货架' }, { id: 20, code: 'G02', name: '里侧货架' }]
-  const products = [{ id: 7, name: '白花 · 33头', sku: 'BH33', quantity: 2, unit: '斤', warningLevel: 3, active: true }]
+  const products = [{ id: 7, name: '白花 · 33头', variety: '白花', headCount: 33, sku: 'BH33', quantity: 2, unit: '斤', warningLevel: 3, active: true }]
   const slots = Array.from({ length: 90 }, (_, i) => ({
     id: i + 1, warehouseId: 2, shelfId: i < 60 ? 10 : 20, shelfCode: i < 60 ? 'G01' : 'G02',
     code: (i < 60 ? 'G01' : 'G02') + '-' + String(i + 1).padStart(2, '0'),
@@ -22,6 +102,21 @@ function fixture() {
   wx.request = options => options.success({ statusCode: 200, data:
     options.url.includes('/products') ? products : options.url.includes('/slots') ? slots : shelves })
 }
+test('dashboard warning opens the low stock list once and clears stale searches', async () => {
+  fixture()
+  const page = loadPage('pages/inventory/index')
+  page.data.query = 'missing'
+  let destination
+  wx.switchTab = options => { destination = options.url }
+  loadPage('pages/home/index').openLowStock()
+  assert.equal(destination, '/pages/inventory/index')
+  await page.load()
+  assert.equal(page.data.tab, 'product')
+  assert.equal(page.data.lowOnly, true)
+  assert.equal(page.data.query, '')
+  assert.deepEqual(page.data.shown.map(row => row.id), [7])
+  assert.equal(app.lowStockWarehouse, null)
+})
 test('shelf navigation, stock filters and search can find entries beyond the first 40 without leaking filters to products', async () => {
   fixture()
   const page = loadPage('pages/inventory/index.js')

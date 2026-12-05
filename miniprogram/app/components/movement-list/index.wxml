@@ -1,9 +1,22 @@
-<view class="movement" wx:for="{{rows}}" wx:key="id">
-  <view class="line"><text class="label {{item.inbound ? '' : 'out'}}">{{item.label}}</text><text class="amount {{item.inbound ? '' : 'out-text'}}">{{item.amount}}</text></view>
-  <view class="product">{{item.product}}</view>
-  <view class="line"><text class="code">{{item.slot}}</text><text class="balance">{{item.balance}}</text></view>
-  <view wx:if="{{item.pieces}}" class="line"><text>{{item.pieces}}</text><text class="balance">{{item.pieceBalance}}</text></view>
-  <view class="meta">{{item.operator}} · {{item.time}}</view>
-  <view class="document" selectable>{{item.documentNo}}</view>
-  <view wx:if="{{item.note}}" class="note">{{item.note}}</view>
+<view wx:if="{{rows.length}}" class="movements">
+  <view class="movement {{expandedId === item.id ? 'expanded' : ''}}" wx:for="{{rows}}" wx:key="id">
+    <view class="movement-summary" data-id="{{item.id}}" bindtap="toggle" hover-class="movement-pressed" aria-role="button" aria-expanded="{{expandedId === item.id}}">
+      <view class="movement-copy">
+        <view class="line"><text class="product">{{item.product}}</text><text class="amount {{item.inbound ? '' : 'out-text'}}">{{item.amount}}</text></view>
+        <view class="line movement-location">
+          <text class="label {{item.inbound ? '' : 'out'}}">{{item.label}}</text>
+          <text class="code">{{item.slot}}</text>
+          <text wx:if="{{item.pieces}}" class="pieces">{{item.pieces}}</text>
+        </view>
+        <view class="line meta"><text class="operator">{{item.operator}}</text><text class="time">{{item.time}}</text></view>
+      </view>
+      <image class="chevron" src="/assets/icons/chevron-{{expandedId === item.id ? 'up' : 'down'}}-active.png" mode="aspectFit" aria-hidden="true" />
+    </view>
+    <view wx:if="{{expandedId === item.id}}" class="movement-details">
+      <view class="detail"><text class="detail-label">库存变化</text><text class="detail-value">{{item.balance}}</text></view>
+      <view wx:if="{{item.pieces}}" class="detail"><text class="detail-label">个数变化</text><text class="detail-value">{{item.pieceBalance}}</text></view>
+      <view wx:if="{{item.documentNo}}" class="detail"><text class="detail-label">单据号</text><text class="detail-value document" user-select>{{item.documentNo}}</text></view>
+      <view wx:if="{{item.note}}" class="detail"><text class="detail-label">备注</text><text class="detail-value note">{{item.note}}</text></view>
+    </view>
+  </view>
 </view>

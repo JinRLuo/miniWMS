@@ -133,7 +133,7 @@ class Accounts {
         }
         if (form.warehouseIds() != null) {
             var requested = form.warehouseIds().stream().distinct().sorted().toList();
-            var available = db.jdbc.query("SELECT id FROM warehouses", (r, n) -> r.getLong(1));
+            var available = db.jdbc.query("SELECT id FROM warehouses WHERE id<>?", (r, n) -> r.getLong(1), Warehouses.DEMO_ID);
             if (!available.containsAll(requested)) throw ApiError.bad("所选仓库不存在，请刷新后重新选择");
             db.jdbc.update("DELETE FROM user_warehouses WHERE user_id=?", userId);
             for (long warehouseId : requested)
@@ -169,7 +169,8 @@ class Accounts {
                     long id = db.insert(
                             "INSERT INTO users(username,display_name,password_hash,role) VALUES('admin',?,?,'ADMIN')",
                             "仓库管理员", hash(password));
-                    db.jdbc.update("INSERT INTO user_warehouses(user_id,warehouse_id) SELECT ?,id FROM warehouses", id);
+                    db.jdbc.update("INSERT INTO user_warehouses(user_id,warehouse_id) SELECT ?,id FROM warehouses WHERE id<>?",
+                            id, Warehouses.DEMO_ID);
                     return id;
                 });
     }

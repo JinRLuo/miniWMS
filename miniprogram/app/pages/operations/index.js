@@ -1,11 +1,27 @@
 const { api, ApiError } = require('../../utils/api')
-const { guard, warehouseData } = require('../../utils/page')
+const { guard, warehouseData, syncAccess } = require('../../utils/page')
 const { scanToken, pieceInput, pieceText, quantityInput, weightText, inputWeight, requestId, slotView, decimal } = require('../../utils/model')
 const pendingStore = require('../../utils/pending')
 
+function quickChoices(options, mode) {
+  return options.filter(slot => slot.active && slot.productId &&
+    (mode === 'OUT' ? slot.quantity > 0 : slot.productActive)).slice(0, 6)
+}
+
+function matchingSlots(slots, value) {
+  const query = value.trim().toLowerCase()
+  return query ? slots.filter(slot => [slot.code, slot.productName, slot.sku]
+    .some(text => String(text || '').toLowerCase().includes(query))) : slots
+}
+
+const blankForm = { quantity: '', pieceCount: '', note: '', noteExpanded: false, preview: '', previewPieces: '', validation: '', result: null }
+
+const initialData = () => ({ ...blankForm, loading: true, busy: false, locating: false, error: '', mode: 'IN', query: '',
+  unit: '斤', inputUnit: 'JIN', metric: false, slots: [], options: [], quick: [], selected: null, pending: null })
+
 Page({
-  data: { loading: true, busy: false, locating: false, error: '', mode: 'IN', query: '', quantity: '', pieceCount: '', note: '',
-    unit: '斤', inputUnit: 'JIN', metric: false, slots: [], options: [], selected: null, preview: '', previewPieces: '', validation: '', pending: null, result: null },
+  data: initialData(),
+  resetView() { this.setData(initialData()) },
   onShow() { this.load() },
   async onPullDownRefresh() {
     try { if (!this.data.busy) await this.load() } finally { wx.stopPullDownRefresh() }
@@ -13,36 +29,66 @@ Page({
   async load() {
     if (this.data.busy || this.data.locating) return
     const version = this._version = (this._version || 0) + 1
-    this.setData({ loading: true, error: '' })
-    const app = await guard(this, 'operations')
-    if (!app || version !== this._version) return
-    this._owner = app.user.id
-    this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
+    this._checking = true
     try {
+      const app = await guard(this, 'operations')
+      if (!app || version !== this._version) return
+      this._owner = app.user.id
+      const preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
       const pending = pendingStore.read(this._owner)
-      this.setData({ pending, inputUnit: this._preference, metric: this.data.fish && this._preference === 'GRAM', unit: this.data.fish ? this._preference === 'GRAM' ? 'g' : '斤' : '', quantity: '', pieceCount: '', note: '', preview: '', previewPieces: '', validation: '', result: null })
-      const slots = await this.loadLocations()
+      const entry = pending ? null : app.operation
+      const locating = !!(entry && (entry.token || entry.slotId || entry.scan))
+      const update = { error: '', result: null, pending }
+      if (entry || pending || preference !== this._preference) {
+        Object.assign(update, blankForm, { inputUnit: preference, query: '' })
+      }
+      if (entry) {
+        const mode = entry.mode === 'OUT' ? 'OUT' : 'IN'
+        Object.assign(update, { mode, selected: null, options: this.data.slots,
+          quick: quickChoices(this.data.slots, mode), loading: this.data.loading || locating })
+      }
+      this._preference = preference
+      this.setData(update)
+      // A mode shortcut is complete now. Keep a new selection made while the list refreshes.
+      if (!locating) app.operation = null
+      const slots = await this.loadLocations(version)
       if (version !== this._version) return
-      const entry = app.operation
-      app.operation = null
       if (pending) {
         this.setData({ mode: pending.mode, selected: pending.slot, error: '有一笔操作尚未确认结果，请先重试原请求。' })
         this.setUnit(pending.slot)
-      } else if (entry) {
-        this.setData({ mode: entry.mode === 'OUT' ? 'OUT' : 'IN', selected: null })
+      } else if (locating && app.operation === entry) {
+        app.operation = null
         if (entry.token) await this.resolve(entry.token)
         else if (entry.slotId) this.select(slots.find(slot => slot.id === entry.slotId))
         if (entry.scan) await this.scan()
       }
-    } catch (error) { if (version === this._version) this.setData({ error: error.message }) }
-    finally { if (version === this._version) this.setData({ loading: false }) }
+    } catch (error) {
+      if (version !== this._version) return
+      this.setData({ error: error.message })
+    } finally {
+      if (version === this._version) {
+        this._checking = false
+        this.setData({ loading: false })
+      }
+    }
   },
-  async loadLocations() {
-    const context = await api('/stock/context')
+  async loadLocations(version = this._version) {
+    let context
+    try { context = await api('/stock/context') }
+    catch (error) {
+      if (version === this._version) this.setData({ ...blankForm, slots: [], options: [], quick: [], selected: null })
+      throw error
+    }
+    if (version !== this._version) return []
     const slots = context.locations.map(slot => slotView(slot, this._preference))
-    const selected = this.data.selected && slots.find(slot => slot.id === this.data.selected.id) || null
-    this.setData({ slots, selected, options: slots, query: '' })
-    if (selected) this.setUnit(selected)
+    const previous = this.data.selected
+    const selected = previous && slots.find(slot => slot.id === previous.id && slot.productId === previous.productId && slot.unit === previous.unit) || null
+    const options = matchingSlots(slots, this.data.query)
+    this.setData({ slots, selected, options, quick: quickChoices(options, this.data.mode), ...(previous && !selected ? blankForm : {}) })
+    if (selected) {
+      this.setUnit(selected)
+      this.updatePreview()
+    }
     return slots
   },
   setUnit(slot) {
@@ -62,22 +108,30 @@ Page({
     } catch (error) { this.setData({ validation: error.message }) }
   },
   locked() { return this.data.busy || this.data.locating || !!this.data.pending },
+  toggleNote() { if (!this.locked()) this.setData({ noteExpanded: !this.data.noteExpanded }) },
   mode(event) {
     if (this.locked()) return
     const mode = event.currentTarget.dataset.mode
-    if (mode !== this.data.mode) this.setData({ mode, quantity: '', pieceCount: '', preview: '', previewPieces: '', validation: '', result: null, error: '' })
+    if (mode !== this.data.mode) this.setData({ mode, quick: quickChoices(this.data.options, mode), quantity: '', pieceCount: '', preview: '', previewPieces: '', validation: '', result: null, error: '' })
   },
   input(event) {
     if (this.locked()) return
     const field = event.currentTarget.dataset.field
     this.setData({ [field]: event.detail.value, result: null })
     if (field === 'query') {
-      const query = event.detail.value.trim().toLowerCase()
-      this.setData({ options: this.data.slots.filter(slot => [slot.code, slot.productName, slot.sku].some(value => String(value || '').toLowerCase().includes(query))) })
+      const options = matchingSlots(this.data.slots, event.detail.value)
+      this.setData({ options, quick: quickChoices(options, this.data.mode) })
     }
     if (field === 'quantity' || field === 'pieceCount') this.updatePreview()
   },
   pick(event) { if (!this.locked()) this.select(this.data.options[Number(event.detail.value)]) },
+  pickQuick(event) {
+    if (this.locked() || this.data.selected) return
+    const slot = this.data.quick.find(row => row.id === Number(event.currentTarget.dataset.id))
+    if (!slot) return
+    this.select(slot)
+    wx.pageScrollTo({ scrollTop: 0, duration: 0 })
+  },
   select(slot) {
     if (!slot) return
     if (slot.warehouseId !== getApp().warehouse.id) throw new Error('该库位不属于当前仓库，请先切换仓库')
@@ -88,8 +142,10 @@ Page({
     const slot = await api('/slots/resolve/' + scanToken(token))
     const app = getApp()
     if (slot.warehouseId !== app.warehouse.id) {
+      const { mode, loading, locating } = this.data
       app.selectWarehouse(slot.warehouseId)
-      this.setData(Object.assign(warehouseData(app), { selected: null, slots: [], options: [], quantity: '', pieceCount: '', preview: '', previewPieces: '', result: null }))
+      syncAccess(this, app)
+      this.setData({ ...warehouseData(app), mode, loading, locating })
       this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
       await this.loadLocations()
     }
@@ -99,6 +155,7 @@ Page({
     if (this.locked()) return
     const code = this.data.query.trim()
     if (!code) { this.setData({ error: '请输入完整' + this.data.slotLabel + '编号' }); return }
+    this.cancelBackgroundLoad()
     this.setData({ locating: true, error: '' })
     try { this.select(await api('/slots/by-code/' + encodeURIComponent(code))) }
     catch (error) { this.setData({ error: error.message }) }
@@ -106,6 +163,7 @@ Page({
   },
   async scan() {
     if (this.locked()) return
+    this.cancelBackgroundLoad()
     this.setData({ locating: true, error: '' })
     try {
       const value = await new Promise((resolve, reject) => wx.scanCode({ scanType: ['qrCode'], success: resolve, fail: reject }))
@@ -113,6 +171,13 @@ Page({
     } catch (error) {
       if (!String(error.errMsg || '').includes('cancel')) this.setData({ error: error.message || '扫码失败，请允许相机权限或输入完整库位编号' })
     } finally { this.setData({ locating: false }) }
+  },
+  cancelBackgroundLoad() {
+    // A direct lookup or retry owns the next stock update, even if the tab refresh finishes later.
+    if (this._checking && !this.data.loading) {
+      this._version++
+      this._checking = false
+    }
   },
   validate() {
     const { selected, mode, quantity } = this.data
@@ -145,6 +210,7 @@ Page({
   },
   async submit() {
     if (this.locked() || this.data.loading) return
+    if (this._checking) { wx.showToast({ title: '正在更新库存，请稍后确认', icon: 'none' }); return }
     try {
       const quantity = this.validate()
       const pending = { mode: this.data.mode, slot: this.data.selected, preference: this._preference,
@@ -158,7 +224,8 @@ Page({
     } catch (error) { this.setData({ error: error.message }) }
   },
   async send() {
-    if (this.data.busy || !this.data.pending) return
+    if (this.data.busy || this.data.loading || !this.data.pending) return
+    this.cancelBackgroundLoad()
     const pending = this.data.pending
     const app = getApp()
     if (!app.user || app.user.id !== this._owner || pending.warehouseId !== app.warehouse.id) {
@@ -177,7 +244,7 @@ Page({
       this.setData({ pending: null, result: { documentNo: result.documentNo,
         amount: weightText(change.afterQty, preference, selected.unit), pieces: pieceText(change.afterPieces) },
         selected: slotView(selected, preference), slots, options: slots, query: '',
-        quantity: '', pieceCount: '', note: '', preview: '', previewPieces: '', validation: '' })
+        quantity: '', pieceCount: '', note: '', noteExpanded: false, preview: '', previewPieces: '', validation: '' })
     } catch (error) {
       if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 403, 408, 429].includes(error.status)) {
         pendingStore.clear(this._owner)

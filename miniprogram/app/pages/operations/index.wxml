@@ -1,23 +1,84 @@
-<view class="page">
-  <warehouse-picker warehouse="{{currentWarehouse}}" warehouses="{{warehouses}}" />
-  <view class="eyebrow">STOCK OPERATIONS</view><view class="heading">每一笔，都有迹可循</view><view class="subtitle">扫描{{slotLabel}}二维码，或输入完整编号定位</view>
-  <view class="tabs"><button class="{{mode === 'IN' ? 'selected' : ''}}" data-mode="IN" bindtap="mode" disabled="{{busy || pending || locating}}"><view class="button-content"><image class="ui-icon" src="/assets/icons/inbound-{{mode === 'IN' ? 'active' : 'muted'}}.png" mode="aspectFit" /><text>入库</text></view></button><button class="{{mode === 'OUT' ? 'selected' : ''}}" data-mode="OUT" bindtap="mode" disabled="{{busy || pending || locating}}"><view class="button-content"><image class="ui-icon" src="/assets/icons/outbound-{{mode === 'OUT' ? 'active' : 'muted'}}.png" mode="aspectFit" /><text>出库</text></view></button></view>
+<view class="page compact-page operations-page">
+  <warehouse-picker wx:if="{{currentWarehouse}}" warehouse="{{currentWarehouse}}" warehouses="{{warehouses}}" />
+  <view class="tabs view-tabs">
+    <button class="{{mode === 'IN' ? 'selected' : ''}}" data-mode="IN" bindtap="mode" disabled="{{busy || pending || locating}}" aria-pressed="{{mode === 'IN'}}"><view class="button-content"><image class="ui-icon" src="/assets/icons/inbound-{{mode === 'IN' ? 'active' : 'muted'}}.png" mode="aspectFit" /><text>入库</text></view></button>
+    <button class="{{mode === 'OUT' ? 'selected' : ''}}" data-mode="OUT" bindtap="mode" disabled="{{busy || pending || locating}}" aria-pressed="{{mode === 'OUT'}}"><view class="button-content"><image class="ui-icon" src="/assets/icons/outbound-{{mode === 'OUT' ? 'active' : 'muted'}}.png" mode="aspectFit" /><text>出库</text></view></button>
+  </view>
   <view class="error" wx:if="{{error}}">{{error}}</view>
-  <view wx:if="{{pending}}" class="notice"><view class="section-title">待确认的{{pending.mode === 'IN' ? '入库' : '出库'}}操作</view><view>{{pending.slot.code}} · {{pending.slot.productName}}</view><view wx:if="{{fish && pending.body.pieceCount}}">操作个数 {{pending.body.pieceCount}} 个</view><view>请求已保存，可安全重试。确认完成前不能新建操作。</view><button class="primary" bindtap="send" loading="{{busy}}" disabled="{{busy}}">重试原请求，确认结果</button></view>
-  <view class="success" wx:if="{{result}}"><view class="section-title">{{mode === 'IN' ? '入库' : '出库'}}成功</view><view>操作后库存 {{result.amount}}<text wx:if="{{fish}}"> · {{result.pieces}}</text></view><view class="mono" selectable>{{result.documentNo}}</view></view>
+  <view wx:if="{{pending}}" class="notice">
+    <view class="section-title">{{busy ? '正在确认' : '待确认的'}}{{pending.mode === 'IN' ? '入库' : '出库'}}操作</view>
+    <view>{{pending.slot.code}} · {{pending.slot.productName}}<text wx:if="{{fish && pending.body.pieceCount}}"> · {{pending.body.pieceCount}} 个</text></view>
+    <view wx:if="{{!busy}}">请求已保存，可安全重试。确认完成前不能新建操作。</view>
+    <button class="primary" bindtap="send" loading="{{busy}}" disabled="{{busy || loading}}">{{busy ? '正在确认' : '重试并确认结果'}}</button>
+  </view>
+  <view wx:if="{{result}}" class="success">
+    <view class="row result-summary"><text class="section-title">{{mode === 'IN' ? '入库' : '出库'}}成功</text><text>库存 {{result.amount}}<text wx:if="{{fish}}"> · {{result.pieces}}</text></text></view>
+    <text class="mono" user-select>{{result.documentNo}}</text>
+  </view>
   <view wx:if="{{loading}}" class="empty">正在加载可用{{slotLabel}}…</view>
-  <view class="card" wx:else>
-    <button class="scan-button" bindtap="scan" loading="{{locating}}" disabled="{{busy || pending || locating}}"><view class="button-content"><image class="ui-icon" src="/assets/icons/scan-active.png" mode="aspectFit" /><text>扫描{{slotLabel}}二维码</text></view></button>
-    <view class="code-entry"><input value="{{query}}" data-field="query" bindinput="input" bindconfirm="locate" placeholder="{{fish ? '格子编号 / 品种 / 头数' : '货架层编号 / 商品名称 / SKU'}}" disabled="{{busy || pending || locating}}" confirm-type="search" /><button class="secondary" bindtap="locate" disabled="{{busy || pending || locating}}">定位</button></view>
-    <picker range="{{options}}" range-key="label" bindchange="pick" disabled="{{busy || pending || locating || !options.length}}"><view class="picker">{{selected ? selected.code : '选择已绑定' + productLabel + '的' + slotLabel}}</view></picker>
-    <view wx:if="{{!options.length}}" class="muted mb">{{query ? '没有匹配的库位，可输入完整编号定位。' : '暂无已绑定商品的库位，请先在电脑端绑定。'}}</view>
-    <view wx:if="{{selected}}" class="stock-detail"><view class="row"><text class="section-title">{{selected.productName || '未绑定商品'}}</text><text wx:if="{{fish}}" class="tag">{{selected.headCount || '—'}}头</text></view><view class="stock-amount">{{selected.amount}}</view><view class="muted">当前库存<text wx:if="{{fish}}"> · {{selected.pieces}}</text></view><view class="muted" wx:if="{{!selected.active || !selected.productActive}}">{{!selected.active ? '该库位已停用' : '该商品已停用，仅可出库'}}</view></view>
-    <view class="field"><text class="field-label">{{mode === 'IN' ? '入库' : '出库'}}{{fish ? '重量' : '数量'}}{{unit ? '（' + unit + '）' : ''}}</text><view wx:if="{{metric}}" class="input-unit-switch"><button class="{{inputUnit === 'GRAM' ? 'selected' : ''}}" data-unit="GRAM" bindtap="changeInputUnit" disabled="{{busy || pending || locating}}">克（g）</button><button class="{{inputUnit === 'KILOGRAM' ? 'selected' : ''}}" data-unit="KILOGRAM" bindtap="changeInputUnit" disabled="{{busy || pending || locating}}">千克（kg）</button></view><input class="weight-input" type="{{fish ? 'digit' : 'number'}}" value="{{quantity}}" data-field="quantity" bindinput="input" placeholder="{{fish ? '请输入实际重量' : '请输入整数数量'}}" disabled="{{busy || pending || locating}}" maxlength="20" /><view class="muted">{{fish ? '最小精度 ' + (metric ? '0.5g（0.0005kg）' : '0.001 斤') + ' · 头数始终表示每斤个数' : '按商品单位计数，数量须为整数'}}</view></view>
-    <view wx:if="{{fish}}" class="field"><text class="field-label">{{mode === 'IN' ? '入库' : '出库'}}个数（个）</text><input type="number" value="{{pieceCount}}" data-field="pieceCount" bindinput="input" placeholder="请输入实际个数" disabled="{{busy || pending || locating}}" maxlength="10" /><view class="muted">重量和个数均须按实际填写，头数仅表示规格。</view></view>
+  <view wx:elif="{{!pending}}" class="card location-card">
+    <view class="lookup-heading {{selected ? 'located' : ''}}">
+      <text wx:if="{{selected}}" class="section-title">{{slotLabel}}</text>
+      <button class="primary scan-button" bindtap="scan" loading="{{locating}}" disabled="{{busy || locating}}" aria-label="扫描{{slotLabel}}二维码">
+        <image wx:if="{{!locating}}" class="ui-icon" src="/assets/icons/scan-white.png" mode="aspectFit" />
+        <text>{{locating ? '定位中' : selected ? '重新扫码' : '扫描' + slotLabel + '码'}}</text>
+      </button>
+    </view>
+    <view wx:if="{{!selected}}" class="section-title lookup-title">手动选择{{slotLabel}}</view>
+    <view class="code-entry">
+      <input value="{{query}}" data-field="query" bindinput="input" bindconfirm="locate" placeholder="{{fish ? '格子编号 / 品种 / 头数' : '货架层编号 / 商品名称 / SKU'}}" disabled="{{busy || pending || locating}}" confirm-type="search" />
+      <button class="secondary" bindtap="locate" disabled="{{busy || pending || locating}}" aria-label="按完整{{slotLabel}}编号定位">定位</button>
+    </view>
+    <picker range="{{options}}" range-key="label" bindchange="pick" disabled="{{busy || pending || locating || !options.length}}">
+      <view class="picker {{!options.length ? 'disabled' : ''}}"><text>{{selected ? selected.code : '从列表选择' + slotLabel + '（' + options.length + '）'}}</text></view>
+    </picker>
+    <view wx:if="{{!options.length}}" class="muted field-hint">{{query ? '没有匹配的库位，可输入完整编号定位。' : '暂无已绑定商品的库位，请先在电脑端绑定。'}}</view>
+    <view wx:if="{{selected}}" class="stock-detail">
+      <view class="stock-line">
+        <text class="section-title stock-product">{{selected.productName || '未绑定商品'}}</text>
+        <view class="stock-total"><text class="muted">当前库存</text><text class="stock-amount">{{selected.amount}}</text><text wx:if="{{fish}}" class="stock-pieces">{{selected.pieces}}</text></view>
+      </view>
+      <view class="muted" wx:if="{{!selected.active || !selected.productActive}}">{{!selected.active ? '该库位已停用' : '该商品已停用，仅可出库'}}</view>
+    </view>
+  </view>
+  <view wx:if="{{!loading && !pending && !selected && quick.length}}" class="card quick-card">
+    <view class="row quick-heading"><text class="section-title">{{query ? '匹配的' : '快速选择'}}{{slotLabel}}</text><text class="muted">当前库存</text></view>
+    <button wx:for="{{quick}}" wx:key="id" class="quick-row" data-id="{{item.id}}" bindtap="pickQuick" disabled="{{busy || locating}}">
+      <view class="quick-product"><view>{{item.productName}}</view><view class="quick-code">{{item.code}}</view></view>
+      <view class="quick-stock">{{item.amount}}<view wx:if="{{fish}}" class="muted">{{item.pieces}}</view></view>
+      <image class="quick-arrow" src="/assets/icons/arrow-right-muted.png" mode="aspectFit" aria-hidden="true" />
+    </button>
+  </view>
+  <view wx:if="{{!loading && !pending && selected}}" class="card operation-card">
+    <view class="row entry-heading">
+      <text class="section-title">{{mode === 'IN' ? '入库' : '出库'}}信息</text>
+      <view wx:if="{{metric}}" class="input-unit-switch">
+        <button class="{{inputUnit === 'GRAM' ? 'selected' : ''}}" data-unit="GRAM" bindtap="changeInputUnit" disabled="{{busy || locating}}" aria-label="重量单位为克" aria-pressed="{{inputUnit === 'GRAM'}}">克（g）</button>
+        <button class="{{inputUnit === 'KILOGRAM' ? 'selected' : ''}}" data-unit="KILOGRAM" bindtap="changeInputUnit" disabled="{{busy || locating}}" aria-label="重量单位为千克" aria-pressed="{{inputUnit === 'KILOGRAM'}}">千克（kg）</button>
+      </view>
+    </view>
+    <view class="quantity-fields {{fish ? 'two-col' : ''}}">
+      <view class="field">
+        <text class="field-label">{{mode === 'IN' ? '入库' : '出库'}}{{fish ? '重量' : '数量'}}{{unit ? '（' + unit + '）' : ''}}</text>
+        <input type="{{fish ? 'digit' : 'number'}}" value="{{quantity}}" data-field="quantity" bindinput="input" placeholder="{{fish ? '输入实际重量' : '输入整数数量'}}" disabled="{{busy || pending || locating}}" maxlength="20" />
+      </view>
+      <view wx:if="{{fish}}" class="field">
+        <text class="field-label">{{mode === 'IN' ? '入库' : '出库'}}个数（个）</text>
+        <input type="number" value="{{pieceCount}}" data-field="pieceCount" bindinput="input" placeholder="输入实际个数" disabled="{{busy || pending || locating}}" maxlength="10" />
+      </view>
+    </view>
+    <view class="muted field-hint">{{fish ? '填写实称重量和实际个数。最小精度 ' + (metric ? '0.5 g（0.0005 kg）' : '0.001 斤') + '。' : '按商品单位填写整数数量。'}}</view>
+    <button class="plain note-toggle" bindtap="toggleNote" disabled="{{busy || locating}}" aria-expanded="{{noteExpanded}}">
+      <view class="button-content">
+        <text>{{noteExpanded ? '收起备注' : note ? '编辑备注' : '添加备注（选填）'}}</text>
+        <image class="ui-icon" src="/assets/icons/chevron-{{noteExpanded ? 'up' : 'down'}}-active.png" mode="aspectFit" aria-hidden="true" />
+      </view>
+    </button>
+    <view wx:if="{{noteExpanded}}" class="field note-field">
+      <textarea value="{{note}}" data-field="note" bindinput="input" placeholder="填写本次操作说明" aria-label="备注" maxlength="500" disabled="{{busy || locating}}" />
+    </view>
     <view wx:if="{{validation}}" class="error">{{validation}}</view>
     <view wx:if="{{preview}}" class="preview row"><text>{{mode === 'IN' ? '入库' : '出库'}}后库存</text><text>{{preview}}<text wx:if="{{fish}}"> · {{previewPieces}}</text></text></view>
-    <view class="field"><text class="field-label">备注（选填）</text><textarea value="{{note}}" data-field="note" bindinput="input" placeholder="填写本次操作说明" maxlength="500" disabled="{{busy || pending || locating}}" /></view>
-    <button class="primary" bindtap="submit" loading="{{busy}}" disabled="{{busy || pending || locating || !selected || !quantity || (fish && !pieceCount) || validation}}">确认{{mode === 'IN' ? '入库' : '出库'}}</button>
-    <view class="muted footnote">单据号由系统自动生成，库存以服务器最新数量为准。</view>
+    <button class="primary submit-operation" bindtap="submit" disabled="{{busy || locating || !quantity || (fish && !pieceCount) || validation}}">确认{{mode === 'IN' ? '入库' : '出库'}}</button>
   </view>
 </view>

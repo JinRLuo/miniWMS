@@ -45,6 +45,16 @@ class MySqlMigrationTest {
     void newCellKeyKeepsTheShelfForeignKeySupported() throws Exception {
         flyway().migrate();
         verifyLegacyDataAndCellKey();
+        try (var c = DriverManager.getConnection(url, user, password); var s = c.createStatement();
+             var rows = s.executeQuery("""
+                     SELECT COUNT(*), SUM(i.quantity) FROM shelf_slots s
+                     JOIN shelves h ON h.id=s.shelf_id JOIN inventory i ON i.slot_id=s.id
+                     WHERE h.warehouse_id=9001
+                     """)) {
+            assertThat(rows.next()).isTrue();
+            assertThat(rows.getInt(1)).isEqualTo(8);
+            assertThat(rows.getBigDecimal(2)).isEqualByComparingTo("143");
+        }
     }
 
     @Test
@@ -110,7 +120,7 @@ class MySqlMigrationTest {
                 assertThat(r.next()).isTrue(); assertThat(r.getBoolean(1)).isFalse(); assertThat(r.getBigDecimal(2)).isNull();
             }
             s.execute("INSERT INTO warehouses(id,name,type) VALUES(3,'半成品仓库','GENERAL')");
-            try (var r=s.executeQuery("SELECT s.id,s.code,s.qr_token,s.cell_no,h.warehouse_id,p.warehouse_id,i.quantity FROM shelf_slots s JOIN shelves h ON h.id=s.shelf_id JOIN products p ON p.id=s.product_id JOIN inventory i ON i.slot_id=s.id")) {
+            try (var r=s.executeQuery("SELECT s.id,s.code,s.qr_token,s.cell_no,h.warehouse_id,p.warehouse_id,i.quantity FROM shelf_slots s JOIN shelves h ON h.id=s.shelf_id JOIN products p ON p.id=s.product_id JOIN inventory i ON i.slot_id=s.id WHERE s.id=1")) {
                 assertThat(r.next()).isTrue();
                 assertThat(r.getLong(1)).isEqualTo(1);
                 assertThat(r.getString(2)).isEqualTo("OLD-1");

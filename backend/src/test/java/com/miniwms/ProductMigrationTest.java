@@ -22,7 +22,7 @@ class ProductMigrationTest {
         }
         Flyway.configure().dataSource(url, "sa", "").load().migrate();
         try (var c = DriverManager.getConnection(url, "sa", ""); var s = c.createStatement()) {
-            try (var r = s.executeQuery("SELECT p.deleted,p.unit_price,p.variety,s.product_id,s.qr_token,i.quantity,i.piece_count FROM products p JOIN shelf_slots s ON s.product_id=p.id JOIN inventory i ON i.slot_id=s.id")) {
+            try (var r = s.executeQuery("SELECT p.deleted,p.unit_price,p.variety,s.product_id,s.qr_token,i.quantity,i.piece_count FROM products p JOIN shelf_slots s ON s.product_id=p.id JOIN inventory i ON i.slot_id=s.id WHERE s.id=1")) {
                 assertThat(r.next()).isTrue(); assertThat(r.getBoolean(1)).isFalse(); assertThat(r.getBigDecimal(2)).isNull();
                 assertThat(r.getString(3)).isEqualTo("白花"); assertThat(r.getLong(4)).isEqualTo(1);
                 assertThat(r.getString(5)).isEqualTo("original-token"); assertThat(r.getBigDecimal(6)).isEqualByComparingTo("3.75");

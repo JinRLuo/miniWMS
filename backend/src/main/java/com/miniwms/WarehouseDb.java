@@ -99,7 +99,7 @@ class WarehouseDb {
     }
 
     void requireWarehouseAccess(long userId, long warehouseId) {
-        if (jdbc.queryForObject("SELECT COUNT(*) FROM user_warehouses WHERE user_id=? AND warehouse_id=?",
+        if (warehouseId == Warehouses.DEMO_ID || jdbc.queryForObject("SELECT COUNT(*) FROM user_warehouses WHERE user_id=? AND warehouse_id=?",
                 Integer.class, userId, warehouseId) == 0) throw new ApiError.WarehouseAccessDenied();
     }
 

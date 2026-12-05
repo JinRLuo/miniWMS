@@ -1,8 +1,39 @@
 const { api } = require('../../utils/api')
 const { guard, openHistory } = require('../../utils/page')
 const { weightText, slotView, pieceText, unitPriceText } = require('../../utils/model')
+
+const compareName = (a, b) => a.localeCompare(b, 'zh-CN')
+const sortFields = [
+  { key: 'name', label: '规格名' },
+  { key: 'headCount', label: '头数' },
+  { key: 'quantity', label: '重量' },
+]
+
+function compareSpecs(a, b, field, descending) {
+  const direction = descending ? -1 : 1
+  // Compare the original weights before converting them to g or kg for display.
+  const byHeads = Number(a.headCount) - Number(b.headCount)
+  const byWeight = Number(a.quantity) - Number(b.quantity)
+  if (field === 'quantity' && byWeight) return direction * byWeight
+  if (field === 'headCount' && byHeads) return direction * byHeads
+  const bySpec = compareName(a.variety || a.name, b.variety || b.name) || byHeads
+  return (field === 'name' ? direction * bySpec : bySpec) || a.id - b.id
+}
+
+const initialData = () => ({
+  countSlot: null, countBusy: false, countForm: { pieceCount: '', note: '' }, loading: true, refreshing: false, error: '',
+  tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, stockState: 'ALL',
+  varieties: ['全部品种'], varietyIndex: 0, sortFields, sortField: 'name', descending: false,
+  expandedId: null, scrollTop: 0, shown: [], count: 0, hasMore: false,
+})
+
 Page({
-  data: { countSlot: null, countBusy: false, countForm: { pieceCount: '', note: '' }, loading: true, refreshing: false, error: '', tab: 'slot', query: '', shelf: '', shelfIndex: 0, shelves: [{ id: '', name: '全部货架' }], lowOnly: false, stockState: 'ALL', expandedId: null, scrollTop: 0, shown: [], count: 0, hasMore: false },
+  data: initialData(),
+  resetView() {
+    this._products = this._slots = this._filtered = null
+    this._scrollTop = 0
+    this.setData(initialData())
+  },
   countInput(event) { this.setData({ ['countForm.' + event.currentTarget.dataset.field]: event.detail.value }) },
   count(event) {
     const slot = (this._slots || []).find(row => row.id === Number(event.currentTarget.dataset.id))
@@ -33,9 +64,14 @@ Page({
   },
   async load() {
     const version = this._version = (this._version || 0) + 1
-    this.setData({ loading: true, error: '', countSlot: null, expandedId: null })
     const app = await guard(this, 'inventory', true)
-    if (!app) return
+    if (!app || version !== this._version) return
+    if (this.data.countSlot) this.setData({ countSlot: null })
+    if (app.lowStockWarehouse === app.warehouse.id) {
+      app.lowStockWarehouse = null
+      this.setData({ tab: 'product', lowOnly: true, query: '', varietyIndex: 0 })
+      if (this._products) this.filter()
+    }
     try {
       const [products, slots, shelves] = await Promise.all([api('/products'), api('/slots'), api('/shelves')])
       if (version !== this._version) return
@@ -53,14 +89,33 @@ Page({
         slotCount: slots.filter(slot => slot.shelfId === shelf.id).length,
       })))
       const index = Math.max(0, choices.findIndex(shelf => shelf.id === this.data.shelf))
-      this.setData({ shelves: choices, shelfIndex: index, shelf: choices[index].id })
-      this.filter()
-    } catch (error) { if (version === this._version) this.setData({ error: error.message, shown: [] }) }
+      const selected = this.data.varietyIndex ? this.data.varieties[this.data.varietyIndex] : ''
+      const names = this.data.fish ? [...new Set(products.map(row => row.variety).filter(Boolean))].sort(compareName) : []
+      const varieties = ['全部品种', ...names]
+      this.setData({ error: '', shelves: choices, shelfIndex: index, shelf: choices[index].id,
+        varieties, varietyIndex: names.indexOf(selected) + 1 })
+      this.filter(true)
+    } catch (error) {
+      if (version !== this._version) return
+      if (error.status === 401 || error.status === 403) this.resetView()
+      this.setData({ error: this._products ? '库存刷新失败，显示上次数据。' + error.message : error.message })
+    }
     finally { if (version === this._version) this.setData({ loading: false }) }
   },
   tab(event) { this.setData({ tab: event.currentTarget.dataset.tab }); this.filter() },
   search(event) { this.setData({ query: event.detail.value }); this.filter() },
   low(event) { this.setData({ lowOnly: event.detail.value }); this.filter() },
+  variety(event) {
+    this.setData({ varietyIndex: Number(event.detail.value) })
+    this.filter()
+  },
+  sortSpecs(event) {
+    const sortField = event.currentTarget.dataset.field
+    if (!sortFields.some(field => field.key === sortField)) return
+    const descending = sortField === this.data.sortField ? !this.data.descending : sortField === 'quantity'
+    this.setData({ sortField, descending })
+    this.filter()
+  },
   shelf(event) { const index = Number(event.detail.value); this.setData({ shelf: this.data.shelves[index].id, shelfIndex: index }); this.filter() },
   chooseShelf(event) { this.shelf({ detail: { value: event.currentTarget.dataset.index } }) },
   state(event) { this.setData({ stockState: event.currentTarget.dataset.state }); this.filter() },
@@ -70,8 +125,10 @@ Page({
     this.setData({ expandedId: this.data.expandedId === id ? null : id })
   },
   scrolled(event) { this._scrollTop = event.detail.scrollTop },
-  filter() {
-    const { tab, query, shelf, lowOnly, stockState } = this.data
+  filter(keepPosition = false) {
+    const { tab, query, shelf, lowOnly, stockState, fish, varieties, varietyIndex, sortField, descending } = this.data
+    const specs = tab === 'product' && fish
+    const variety = specs && varietyIndex ? varieties[varietyIndex] : ''
     const text = query.trim().toLowerCase()
     const rows = (tab === 'slot' ? this._slots || [] : this._products || []).filter(row =>
       (tab !== 'slot' || !shelf || row.shelfId === shelf) &&
@@ -80,10 +137,17 @@ Page({
         (stockState === 'BOUND' && row.productId && row.quantity === 0) ||
         (stockState === 'EMPTY' && !row.productId)) &&
       (tab !== 'product' || !lowOnly || row.low) &&
+      (!variety || row.variety === variety) &&
       (!text || [row.name, row.productName, row.sku, row.code, row.shelfCode, row.shelfName, row.variety, row.headCount]
         .some(value => String(value || '').toLowerCase().includes(text))))
+    if (specs) rows.sort((a, b) => compareSpecs(a, b, sortField, descending))
     this._filtered = rows
-    this.setData({ count: rows.length, shown: rows.slice(0, 40), hasMore: rows.length > 40, expandedId: null, scrollTop: this._scrollTop || 0 }, () => this.setData({ scrollTop: 0 }))
+    const limit = keepPosition ? Math.max(40, this.data.shown.length) : 40
+    const shown = rows.slice(0, limit)
+    const expandedId = keepPosition && shown.some(row => row.id === this.data.expandedId) ? this.data.expandedId : null
+    const update = { count: rows.length, shown, hasMore: rows.length > limit, expandedId }
+    if (keepPosition) this.setData(update)
+    else this.setData({ ...update, scrollTop: this._scrollTop || 0 }, () => this.setData({ scrollTop: 0 }))
   },
   onReachBottom() { this.more() },
   more() {

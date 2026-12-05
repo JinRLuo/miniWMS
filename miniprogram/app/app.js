@@ -11,6 +11,7 @@ App({
   warehouses: [],
   operation: null,
   historySlot: null,
+  lowStockWarehouse: null,
   entryError: '',
   webLoginTicket: '',
   onLaunch() {
@@ -91,6 +92,7 @@ App({
     this.selectWarehouse(id)
     this.operation = null
     this.historySlot = null
+    this.lowStockWarehouse = null
     // Recreate cached tab pages so forms and in-flight responses cannot cross warehouses.
     wx.reLaunch({ url: '/pages/home/index' })
   },

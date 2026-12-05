@@ -24,8 +24,44 @@ async function setup(selectedSlot = slot) {
   if (app.warehouse.type === 'FISH_MAW') page.input(event('pieceCount', '32'))
   return page
 }
+test('quick choices follow the operation and search, then open the exact slot without submitting', async () => {
+  require('../app/utils/api').setWarehouse(2)
+  const locations = Array.from({ length: 9 }, (_, id) => ({ ...slot, id, code: 'G-' + id }))
+  locations[0].quantity = 0
+  locations[1].productActive = false
+  locations[2].active = false
+  wx.request = options => {
+    assert.match(options.url, /stock\/context/)
+    options.success({ statusCode: 200, data: { locations } })
+  }
+  let scrollTop
+  wx.pageScrollTo = options => { scrollTop = options.scrollTop }
+  app.operation = { mode: 'OUT' }
+  const page = loadPage('pages/operations/index')
+  await page.load()
+  assert.deepEqual(page.data.quick.map(row => row.id), [1, 3, 4, 5, 6, 7])
+  assert.equal(page.data.options.length, 9)
+  page.mode({ currentTarget: { dataset: { mode: 'IN' } } })
+  assert.deepEqual(page.data.quick.map(row => row.id), [0, 3, 4, 5, 6, 7])
+  page.input(event('query', 'g-8'))
+  assert.deepEqual(page.data.quick.map(row => row.id), [8])
+  const tap = { currentTarget: { dataset: { id: '8' } } }
+  page.data.locating = true
+  page.pickQuick(tap)
+  assert.equal(page.data.selected, null)
+  page.data.locating = false
+  page.pickQuick(tap)
+  assert.equal(page.data.selected.code, 'G-8')
+  assert.equal(page.data.quantity, '')
+  assert.equal(scrollTop, 0)
+})
 test('network loss persists a request and retries exactly the same payload after page recreation', async () => {
   const page = await setup()
+  page.toggleNote()
+  assert.equal(page.data.noteExpanded, true)
+  page.input(event('note', ' 实际验收备注 '))
+  page.toggleNote()
+  assert.equal(page.data.noteExpanded, false)
   const api = require('../app/utils/api')
   api.setWarehouse(2)
   const original = wx.request
@@ -37,6 +73,7 @@ test('network loss persists a request and retries exactly the same payload after
   await page.submit()
   assert.equal(first.quantity, 1.125)
   assert.equal(first.pieceCount, 32)
+  assert.equal(first.note, '实际验收备注')
   assert.ok(page.data.pending)
   const saved = require('../app/utils/pending').read(3)
   assert.deepEqual(saved.body, first)

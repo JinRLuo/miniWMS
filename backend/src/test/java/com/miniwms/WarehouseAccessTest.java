@@ -69,6 +69,11 @@ class WarehouseAccessTest {
         mvc.perform(get("/api/warehouses").session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(2));
         mvc.perform(get("/api/stock/context").session(session).param("warehouseId", "2")).andExpect(status().isOk());
+        mvc.perform(post("/api/stock/in").session(session).with(csrf()).param("warehouseId", Long.toString(Warehouses.DEMO_ID)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("WAREHOUSE_FORBIDDEN"));
+        mvc.perform(put("/api/admin/users/" + operator.id()).session(session("admin")).with(csrf()).contentType(APPLICATION_JSON)
+                .content(json.writeValueAsBytes(form(operator, Accounts.Role.OPERATOR, List.of(Warehouses.DEMO_ID)))))
+                .andExpect(status().isBadRequest());
         mvc.perform(get("/api/stock/context").session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/api/stock/context").session(session).param("warehouseId", "1", "2")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/stock/context").session(session).param("warehouseId", "invalid")).andExpect(status().isBadRequest());

@@ -1,5 +1,7 @@
 Component({
-  properties: { warehouse: { type: Object, value: null }, warehouses: { type: Array, value: [] }, compact: { type: Boolean, value: false } },
+  properties: {
+    warehouse: { type: Object, value: null }, warehouses: { type: Array, value: [] },
+  },
   data: { index: 0, error: '' },
   observers: {
     'warehouse, warehouses'(warehouse, warehouses) {

@@ -1,14 +1,6 @@
 :host { display: block; }
-.warehouse-switch { margin-bottom: 30rpx; }
-.warehouse-choice { display: flex; align-items: center; gap: 20rpx; padding: 22rpx 26rpx; border: 1rpx solid #dce6db; border-radius: 24rpx; background: #edf3eb; color: #245b48; min-width: 0; box-sizing: border-box; }
-.warehouse-icon { flex: 0 0 40rpx; width: 40rpx; height: 40rpx; }
-.warehouse-copy { display: flex; flex-direction: column; gap: 3rpx; min-width: 0; flex: 1; }
-.warehouse-caption { color: #718374; font-size: 20rpx; }
-.warehouse-name { font-size: 28rpx; font-weight: 600; overflow-wrap: anywhere; }
-.warehouse-action { display: flex; align-items: center; flex-shrink: 0; gap: 8rpx; font-size: 23rpx; }
-.warehouse-action image { width: 26rpx; height: 26rpx; }
+.warehouse-choice { display: flex; align-items: center; gap: 12rpx; min-height: 44px; }
+.warehouse-icon { flex: 0 0 42rpx; width: 42rpx; height: 42rpx; }
+.warehouse-name { min-width: 0; overflow-wrap: anywhere; font-size: 36rpx; font-weight: 700; color: #193f34; }
+.warehouse-chevron { flex: 0 0 30rpx; width: 30rpx; height: 30rpx; }
 .warehouse-error { margin-top: 14rpx; color: #a14335; font-size: 24rpx; line-height: 1.6; }
-.compact { margin-bottom: 16rpx; }
-.compact .warehouse-choice { padding: 12rpx 18rpx; gap: 12rpx; border-radius: 16rpx; }
-.compact .warehouse-icon { width: 32rpx; height: 32rpx; flex-basis: 32rpx; }
-.compact .warehouse-name { font-size: 26rpx; }

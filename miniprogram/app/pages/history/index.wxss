@@ -1,8 +1,22 @@
-.filters { padding-top: 24rpx; }
-.filter-heading { min-height: 64rpx; }
-.history-range { margin-top: 10rpx; font-size: 24rpx; }
-.filter-toggle .ui-icon { width: 28rpx; height: 28rpx; flex-basis: 28rpx; }
-.pagination { display: flex; align-items: center; gap: 20rpx; margin-top: 30rpx; }
-.page .pagination button:not([size='mini']) { flex: 1 1 0%; width: 0; min-width: 0; padding: 20rpx 12rpx; font-size: 25rpx; white-space: nowrap; }
-.page-number { flex: 0 0 auto; min-width: 140rpx; text-align: center; white-space: nowrap; line-height: 1.5; }
-.two-col .picker { font-size: 24rpx; padding: 22rpx 16rpx; }
+.history-page .history-filter { margin: 16rpx 0 20rpx; padding: 0; border: 0; border-radius: 24rpx; overflow: hidden; box-shadow: 0 6rpx 18rpx #183c290d; }
+.filter-heading { gap: 12rpx; padding: 18rpx 22rpx; color: #fff; background: linear-gradient(112deg,#153f35,#327254); }
+.filter-heading .section-title { font-size: 32rpx; }
+.filter-summary { flex: 1; min-width: 0; line-height: 1.4; }
+.filter-meta { display: flex; flex-wrap: wrap; column-gap: 12rpx; color: #e0eee3; font-size: 24rpx; }
+.filter-meta text { min-width: 0; overflow-wrap: anywhere; }
+.history-page button.filter-toggle:not([size='mini']) { flex: none; width: auto; min-width: 128rpx; background: #fff9ec; font-size: 25rpx; white-space: nowrap; }
+.filter-toggle .ui-icon { width: 25rpx; height: 25rpx; flex-basis: 25rpx; }
+.filters { padding: 18rpx 22rpx 22rpx; }
+.filter-fields { gap: 12rpx; align-items: start; }
+.filters .field { margin: 0; }
+.wide-field { grid-column: 1 / -1; }
+.filters .field-label { margin-bottom: 5rpx; font-size: 24rpx; }
+.filters input, .filters .picker { padding: 0 12rpx; border-radius: 12rpx; font-size: 25rpx; }
+.filters input { height: 44px; }
+.filters .picker { min-height: 44px; padding-top: 8rpx; padding-bottom: 8rpx; }
+.filters .picker text { min-width: 0; overflow-wrap: anywhere; }
+.filters .actions { margin-top: 12rpx; gap: 12rpx; }
+.history-page .actions button:not([size='mini']), .history-page .pagination button:not([size='mini']) { font-size: 25rpx; }
+.pagination { display: flex; align-items: center; gap: 12rpx; margin-top: 16rpx; }
+.history-page .pagination button:not([size='mini']) { flex: 1 1 0%; width: 0; white-space: nowrap; }
+.page-number { flex: 0 0 auto; min-width: 108rpx; text-align: center; white-space: nowrap; }

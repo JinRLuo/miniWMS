@@ -1,20 +1,93 @@
-<view class="page">
-  <warehouse-picker warehouse="{{currentWarehouse}}" warehouses="{{warehouses}}" />
+<view class="page compact-page home-page">
   <view class="home-header">
-    <view class="home-heading"><view class="home-brand"><image src="/assets/brand-logo.png" mode="aspectFit" /><view class="eyebrow">小满仓库助手 / {{warehouse || '仓库'}}</view></view><view class="heading">{{name ? name + '，你好' : '仓库工作台'}}</view></view>
-    <button class="settings-entry" bindtap="settings" hover-class="settings-pressed" aria-label="个人设置"><image src="/assets/icons/settings-active.png" mode="aspectFit" /></button>
+    <warehouse-picker wx:if="{{currentWarehouse}}" warehouse="{{currentWarehouse}}" warehouses="{{warehouses}}" />
+    <view wx:if="{{admin}}" class="account"><text class="account-name">{{name}}</text><text>{{today}}</text></view>
+    <button class="settings-entry" bindtap="settings" aria-label="个人设置"><image src="/assets/icons/settings-active.png" mode="aspectFit" /></button>
   </view>
-  <view class="subtitle">{{today}} · 每一笔库存，清晰有数</view>
-  <view class="hero"><view class="hero-caption">从一个{{slotLabel}}，开始今天的工作</view><view class="hero-title">扫码，即刻出入库</view><button class="hero-scan" data-scan="true" bindtap="action"><view class="button-content"><image class="ui-icon" src="/assets/icons/scan-active.png" mode="aspectFit" /><text>扫一扫{{slotLabel}}码</text><image class="ui-icon" src="/assets/icons/arrow-right-active.png" mode="aspectFit" /></view></button><view class="hero-grid"><view wx:for="{{[1,2,3,4,5,6]}}" wx:key="*this"></view></view></view>
-  <view class="error" wx:if="{{error}}">{{error}}<button class="plain" bindtap="load">重新加载</button></view>
+  <view wx:if="{{error}}" class="error">{{error}}<button class="plain" bindtap="load">重新加载</button></view>
   <view wx:if="{{loading}}" class="empty">正在读取工作台…</view>
   <block wx:else>
-    <view wx:if="{{admin}}" class="two-col"><view wx:for="{{metrics}}" wx:key="label" class="card metric"><view class="muted">{{item.label}}</view><view class="metric-value">{{item.value}}<text>{{item.unit}}</text></view></view></view>
-    <view class="actions mb"><button class="secondary" data-mode="IN" bindtap="action"><view class="button-content"><image class="ui-icon" src="/assets/icons/inbound-active.png" mode="aspectFit" /><text>办理入库</text></view></button><button class="secondary" data-mode="OUT" bindtap="action"><view class="button-content"><image class="ui-icon" src="/assets/icons/outbound-active.png" mode="aspectFit" /><text>办理出库</text></view></button></view>
-    <view wx:if="{{admin && lowStock}}" class="notice" bindtap="inventory">{{lowStock}} 种{{productLabel}}低于库存预警值，点击查看 →</view>
-    <view wx:if="{{admin && trend.length}}" class="card"><view class="row"><text class="section-title">近 7 天出入库 · {{trendUnit}}</text><text class="muted">● 入库　<text style="color:#ba9365">● 出库</text></text></view><view class="chart"><view class="day" wx:for="{{trend}}" wx:key="date" aria-label="{{item.label}}"><view class="bars"><view style="height:{{item.inHeight}}%"></view><view class="out" style="height:{{item.outHeight}}%"></view></view><text>{{item.date}}</text></view></view></view>
-    <view class="section-head"><text class="section-title">{{admin ? '最近操作' : '我的最近操作'}}</text><button class="plain" bindtap="history">查看记录 →</button></view>
-    <view class="muted mb">{{admin ? '本周所有人的最近出入库操作' : '本周本人操作的记录'}}</view>
-    <movement-list rows="{{recent}}" /><view wx:if="{{!recent.length}}" class="empty">本周还没有出入库记录</view>
+    <view wx:if="{{admin && overview}}" class="overview">
+      <view class="hero">
+        <view class="hero-main">
+          <view class="stock-heading">
+            <text>当前库存</text>
+            <picker wx:if="{{units.length > 1}}" range="{{units}}" range-key="unit" value="{{unitIndex}}" bindchange="changeUnit" aria-label="切换库存和报表单位">
+              <view class="unit-choice">{{units[unitIndex].unit}}<image src="/assets/icons/chevron-down-white.png" mode="aspectFit" /></view>
+            </picker>
+          </view>
+          <view class="stock-value">{{overview.stock.value}}<text>{{overview.stock.unit}}</text></view>
+        </view>
+        <view class="today-flow">
+          <view><text>今日入库</text><view class="today-value">{{overview.inbound}}</view></view>
+          <view><text>今日出库</text><view class="today-value">{{overview.outbound}}</view></view>
+        </view>
+      </view>
+      <view class="stock-health">
+        <view class="health-item"><text>启用{{productLabel}}</text><text class="health-value">{{products}} 种</text></view>
+        <view class="health-item"><text>已用库位</text><text class="health-value">{{occupiedSlots}} / {{slots}}</text></view>
+        <button class="health-item alert-entry {{lowStock ? 'warning' : ''}}" bindtap="openLowStock" aria-label="查看低库存，共 {{lowStock}} 种">
+          <text>低库存预警</text><view class="health-value">{{lowStock}} 种<text class="forward">›</text></view>
+        </button>
+      </view>
+    </view>
+    <view wx:elif="{{!admin}}" class="hero welcome">
+      <view class="hero-main"><view class="welcome-date">{{today}}</view><view class="greeting">{{name ? name + '，你好' : '仓库工作台'}}</view></view>
+    </view>
+  </block>
+  <view class="actions home-actions">
+    <button class="primary" data-scan="true" bindtap="action" aria-label="扫描{{slotLabel}}二维码"><image class="ui-icon" src="/assets/icons/scan-white.png" mode="aspectFit" />扫码</button>
+    <button class="manual" data-mode="IN" bindtap="action" disabled="{{loading}}"><image class="ui-icon" src="/assets/icons/inbound-active.png" mode="aspectFit" />入库</button>
+    <button class="manual" data-mode="OUT" bindtap="action" disabled="{{loading}}"><image class="ui-icon" src="/assets/icons/outbound-active.png" mode="aspectFit" />出库</button>
+  </view>
+  <block wx:if="{{!loading}}">
+    <view wx:if="{{admin && overview}}" class="card report-card">
+      <view class="row report-head">
+        <view class="report-title">
+          <view class="section-title">出入库报表<text wx:if="{{units.length > 1}}" class="report-unit">按{{units[unitIndex].unit}}统计</text></view>
+          <view wx:if="{{report}}" class="report-range">{{reportRange.from}} 至 {{reportRange.to}}</view>
+        </view>
+        <view class="period-switch">
+          <button wx:for="{{[7, 30]}}" wx:key="*this" class="{{days === item ? 'chosen' : ''}}" data-days="{{item}}" bindtap="changeDays" aria-pressed="{{days === item}}">近{{item}}天</button>
+        </view>
+      </view>
+      <view wx:if="{{reportLoading}}" class="empty">正在读取报表…</view>
+      <view wx:elif="{{reportError}}" class="error">{{reportError}}<button class="plain" bindtap="retryReport">重新加载报表</button></view>
+      <block wx:elif="{{report}}">
+        <view class="report-totals">
+          <view><view class="measure"><view class="dot"></view>入库合计</view><text>{{report.inbound}}</text></view>
+          <view><view class="measure"><view class="dot gold"></view>出库合计</view><text>{{report.outbound}}</text></view>
+          <view><view class="measure">净入库</view><text>{{report.net}}</text></view>
+        </view>
+        <block wx:if="{{report.active}}">
+          <view class="chart">
+            <view wx:for="{{report.bars}}" wx:key="date" class="bucket {{selectedBar === index ? 'focused' : ''}}" data-index="{{index}}" bindtap="selectBar" aria-role="button" aria-pressed="{{selectedBar === index}}" aria-label="{{item.range}}，入库 {{item.inbound}}，出库 {{item.outbound}}">
+              <view class="bars">
+                <view class="bar" style="height:{{item.inHeight}}%"></view>
+                <view class="bar gold" style="height:{{item.outHeight}}%"></view>
+              </view>
+              <text>{{item.date}}</text>
+            </view>
+          </view>
+          <view wx:if="{{selectedBar >= 0}}" class="bar-detail">{{report.bars[selectedBar].range}} · 入库 {{report.bars[selectedBar].inbound}} · 出库 {{report.bars[selectedBar].outbound}}</view>
+          <view wx:else class="chart-note">{{days === 30 ? '每 5 天一组，标注起始日。' : ''}}点选日期查看出入库量</view>
+        </block>
+        <view wx:else class="empty">这段时间没有出入库</view>
+        <view wx:if="{{report.ranked.length}}" class="ranking">
+          <view class="row ranking-head"><text>出库前五</text><text class="muted">出库量 / 当前库存</text></view>
+          <view wx:for="{{report.ranked}}" wx:key="id" class="rank">
+            <view class="rank-line"><text class="rank-name">{{item.name}}</text><view class="rank-amount">{{item.outbound}}<text> / {{item.stock}}</text></view></view>
+            <view class="rank-track"><view class="rank-fill" style="width:{{item.shareOfTop}}%"></view></view>
+          </view>
+        </view>
+      </block>
+    </view>
+    <view class="row recent-heading">
+      <view><view class="section-title">最近操作</view><text class="muted">{{admin ? '本周 · 全部操作人' : '本周 · 仅本人'}}</text></view>
+      <button class="plain history-entry" bindtap="history">查看记录<image class="ui-icon" src="/assets/icons/arrow-right-active.png" mode="aspectFit" aria-hidden="true" /></button>
+    </view>
+    <view wx:if="{{recentError}}" class="error">{{recentError}}<button class="plain" bindtap="load">重新加载</button></view>
+    <movement-list wx:elif="{{recent.length}}" rows="{{recent}}" />
+    <view wx:elif="{{!error}}" class="empty">本周还没有出入库记录</view>
   </block>
 </view>

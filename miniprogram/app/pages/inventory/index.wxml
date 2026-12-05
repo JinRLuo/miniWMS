@@ -1,17 +1,35 @@
-<view class="page inventory-page">
-  <warehouse-picker warehouse="{{currentWarehouse}}" warehouses="{{warehouses}}" compact />
-  <view class="inventory-search"><view class="search-icon" aria-hidden="true"></view><input value="{{query}}" bindinput="search" placeholder="{{fish ? '搜货架、格子、品种或头数' : '搜货架、商品或 SKU'}}" confirm-type="search" /><button wx:if="{{query}}" class="plain clear-search" bindtap="clearSearch" aria-label="清空搜索">清空</button></view>
-  <view class="inventory-toolbar">
-    <view class="tabs inventory-tabs"><button class="{{tab === 'slot' ? 'selected' : ''}}" data-tab="slot" bindtap="tab">按{{slotLabel}}</button><button class="{{tab === 'product' ? 'selected' : ''}}" data-tab="product" bindtap="tab">按{{productLabel}}</button></view>
-    <text class="result-count">{{count}} {{tab === 'slot' ? '个' + slotLabel : '种' + productLabel}}</text>
+<view class="page compact-page inventory-page">
+  <view class="row inventory-header">
+    <warehouse-picker wx:if="{{currentWarehouse}}" warehouse="{{currentWarehouse}}" warehouses="{{warehouses}}" />
+    <text wx:if="{{!loading && !error}}" class="result-count">{{count}} {{tab === 'slot' ? '个' + slotLabel : '种' + productLabel}}</text>
   </view>
-  <view wx:if="{{tab === 'slot'}}" class="stock-filters">
-    <button class="{{stockState === 'ALL' ? 'chosen' : ''}}" data-state="ALL" bindtap="state">全部</button>
-    <button class="{{stockState === 'STOCKED' ? 'chosen' : ''}}" data-state="STOCKED" bindtap="state">有库存</button>
-    <button class="{{stockState === 'BOUND' ? 'chosen' : ''}}" data-state="BOUND" bindtap="state">待入库</button>
-    <button class="{{stockState === 'EMPTY' ? 'chosen' : ''}}" data-state="EMPTY" bindtap="state">未绑定</button>
+  <view class="tabs view-tabs">
+    <button class="{{tab === 'slot' ? 'selected' : ''}}" data-tab="slot" bindtap="tab" aria-pressed="{{tab === 'slot'}}">按{{slotLabel}}</button>
+    <button class="{{tab === 'product' ? 'selected' : ''}}" data-tab="product" bindtap="tab" aria-pressed="{{tab === 'product'}}">按{{productLabel}}</button>
   </view>
-  <view wx:else class="low-filter"><text>仅看低库存{{productLabel}}</text><switch color="#245b48" checked="{{lowOnly}}" bindchange="low" /></view>
+  <view class="inventory-tools">
+    <view class="inventory-search">
+      <view class="search-icon" aria-hidden="true"></view>
+      <input value="{{query}}" bindinput="search" placeholder="{{tab === 'product' ? (fish ? '搜品种、头数或 SKU' : '搜商品或 SKU') : (fish ? '搜货架、格子、品种或头数' : '搜货架、商品或 SKU')}}" confirm-type="search" />
+      <button wx:if="{{query}}" class="plain clear-search" bindtap="clearSearch" aria-label="清空搜索">清空</button>
+    </view>
+    <view wx:if="{{tab === 'slot'}}" class="stock-filters">
+      <button class="{{stockState === 'ALL' ? 'chosen' : ''}}" data-state="ALL" bindtap="state" aria-pressed="{{stockState === 'ALL'}}">全部</button>
+      <button class="{{stockState === 'STOCKED' ? 'chosen' : ''}}" data-state="STOCKED" bindtap="state" aria-pressed="{{stockState === 'STOCKED'}}">有库存</button>
+      <button class="{{stockState === 'BOUND' ? 'chosen' : ''}}" data-state="BOUND" bindtap="state" aria-pressed="{{stockState === 'BOUND'}}">待入库</button>
+      <button class="{{stockState === 'EMPTY' ? 'chosen' : ''}}" data-state="EMPTY" bindtap="state" aria-pressed="{{stockState === 'EMPTY'}}">未绑定</button>
+    </view>
+    <view wx:elif="{{fish}}" class="spec-filters">
+      <picker class="variety-picker" range="{{varieties}}" value="{{varietyIndex}}" bindchange="variety" aria-label="筛选品种，当前{{varieties[varietyIndex]}}">
+        <view class="variety-choice {{varietyIndex ? 'filtered' : ''}}">
+          <text>{{varieties[varietyIndex]}}</text>
+          <image src="/assets/icons/chevron-down-active.png" mode="aspectFit" aria-hidden="true" />
+        </view>
+      </picker>
+      <label class="low-filter"><text>仅低库存</text><switch color="#245b48" checked="{{lowOnly}}" bindchange="low" /></label>
+    </view>
+    <label wx:else class="low-filter"><text>仅看低库存{{productLabel}}</text><switch color="#245b48" checked="{{lowOnly}}" bindchange="low" /></label>
+  </view>
   <view class="error" wx:if="{{error}}">{{error}}<button class="plain" bindtap="load">重新加载</button></view>
   <view class="inventory-workspace">
     <scroll-view wx:if="{{tab === 'slot'}}" class="shelf-directory" scroll-y enhanced show-scrollbar="{{false}}">
@@ -19,30 +37,60 @@
         <text class="shelf-choice-code">{{item.code || '全部'}}</text><text class="shelf-choice-note">{{item.id ? item.slotCount + (fish ? ' 格' : ' 层') : '货架'}}</text>
       </button>
     </scroll-view>
-    <scroll-view class="inventory-list" scroll-y enhanced show-scrollbar="{{false}}" scroll-top="{{scrollTop}}" bindscroll="scrolled" bindscrolltolower="more" lower-threshold="120" refresher-enabled refresher-triggered="{{refreshing}}" bindrefresherrefresh="onPullDownRefresh">
-      <view wx:if="{{tab === 'slot' && shelf}}" class="selected-shelf">{{shelves[shelfIndex].name}}</view>
-      <view wx:if="{{loading}}" class="empty">正在查询库存…</view>
-      <block wx:else>
-        <view wx:for="{{shown}}" wx:key="id" class="inventory-item {{expandedId === item.id ? 'expanded' : ''}}">
-          <view class="inventory-item-summary" data-id="{{item.id}}" bindtap="expand" role="button" aria-expanded="{{expandedId === item.id}}" aria-label="{{(tab === 'slot' ? item.code + '，' + (item.productName || '未绑定') : item.name) + '，' + item.amount + '，点击查看详情'}}">
-            <view class="inventory-line"><text class="{{tab === 'slot' ? 'slot-code' : 'product-name'}}">{{tab === 'slot' ? item.code : item.name}}</text><text class="stock-amount">{{item.amount}}</text></view>
-            <view wx:if="{{tab === 'slot'}}" class="inventory-line product-line"><text class="product-name {{!item.productId ? 'unbound' : ''}}">{{item.productName || '未绑定' + productLabel}}</text><text wx:if="{{!item.active}}" class="stock-status">停用</text></view>
-            <view class="inventory-line inventory-meta">
-              <text wx:if="{{fish && (tab === 'product' || item.productId)}}" class="price">{{item.unitPrice == null ? '单价未设置' : item.unitPriceLabel}}</text><text wx:else class="price">{{tab === 'product' ? item.sku : item.productId ? item.sku : ''}}</text>
-              <view class="inventory-meta-end"><text wx:if="{{item.low}}" class="low-indicator">低库存</text><text wx:if="{{fish && item.headCount}}">{{item.pieces}}</text><image src="/assets/icons/chevron-{{expandedId === item.id ? 'up' : 'down'}}-active.png" mode="aspectFit" /></view>
+    <view class="inventory-list">
+      <view wx:if="{{fish && tab === 'product'}}" class="spec-columns spec-sort">
+        <button wx:for="{{sortFields}}" wx:key="key" class="sort-button {{sortField === item.key ? 'chosen' : ''}}" data-field="{{item.key}}" bindtap="sortSpecs"
+          aria-pressed="{{sortField === item.key}}" aria-label="按{{item.label}}排序{{sortField === item.key ? (descending ? '，当前降序，点击改为升序' : '，当前升序，点击改为降序') : ''}}">
+          <text>{{item.label}}</text>
+          <view class="sort-arrows" aria-hidden="true">
+            <image class="sort-up {{sortField === item.key && descending ? 'dim' : ''}}" src="/assets/icons/chevron-up-active.png" mode="aspectFit" />
+            <image class="sort-down {{sortField === item.key && !descending ? 'dim' : ''}}" src="/assets/icons/chevron-down-active.png" mode="aspectFit" />
+          </view>
+        </button>
+      </view>
+      <scroll-view class="inventory-rows" scroll-y enhanced show-scrollbar="{{false}}" scroll-top="{{scrollTop}}" bindscroll="scrolled" bindscrolltolower="more" lower-threshold="120" refresher-enabled refresher-triggered="{{refreshing}}" bindrefresherrefresh="onPullDownRefresh">
+        <view wx:if="{{tab === 'slot' && shelf}}" class="selected-shelf">{{shelves[shelfIndex].name}}</view>
+        <view wx:if="{{loading}}" class="empty">正在查询库存…</view>
+        <block wx:else>
+          <view wx:for="{{shown}}" wx:key="id" class="inventory-item {{expandedId === item.id ? 'expanded' : ''}}">
+            <view class="inventory-item-summary" data-id="{{item.id}}" bindtap="expand" hover-class="inventory-pressed" aria-role="button" aria-expanded="{{expandedId === item.id}}" aria-label="{{(tab === 'slot' ? item.code + '，' + (item.productName || '未绑定') : item.name) + '，' + item.amount + (expandedId === item.id ? '，收起详情' : '，查看详情')}}">
+              <view class="inventory-copy">
+                <view wx:if="{{fish && tab === 'product'}}" class="spec-columns">
+                  <text class="product-name">{{item.variety || item.name}}</text>
+                  <text class="spec-heads">{{item.headCount == null ? '—' : item.headCount + '头'}}</text>
+                  <text class="stock-amount">{{item.amount}}</text>
+                </view>
+                <view wx:else class="inventory-line">
+                  <text class="product-name {{tab === 'slot' && !item.productId ? 'unbound' : ''}}">{{tab === 'slot' ? (item.productName || '未绑定' + productLabel) : item.name}}</text>
+                  <text class="stock-amount">{{item.amount}}</text>
+                </view>
+                <view class="inventory-line inventory-meta">
+                  <text wx:if="{{tab === 'slot'}}" class="slot-code">{{item.code}}</text>
+                  <text wx:else>{{fish ? (item.unitPrice == null ? '单价未设置' : item.unitPriceLabel) : item.sku}}</text>
+                  <text wx:if="{{fish && item.headCount}}" class="pieces">{{item.pieces}}</text>
+                </view>
+                <view wx:if="{{(tab === 'slot' && (fish ? item.unitPrice != null : item.sku)) || !item.active || item.low}}" class="inventory-meta extra">
+                  <text wx:if="{{tab === 'slot' && fish && item.unitPrice != null}}">{{item.unitPriceLabel}}</text>
+                  <text wx:elif="{{tab === 'slot' && !fish && item.sku}}">{{item.sku}}</text>
+                  <text wx:if="{{!item.active}}" class="stock-status">停用</text>
+                  <text wx:if="{{item.low}}" class="low-indicator">低库存</text>
+                </view>
+              </view>
+              <image class="chevron" src="/assets/icons/chevron-{{expandedId === item.id ? 'up' : 'down'}}-active.png" mode="aspectFit" aria-hidden="true" />
+            </view>
+            <view wx:if="{{expandedId === item.id}}" class="inventory-details">
+              <view wx:if="{{fish && item.sku}}" class="muted detail-sku">{{item.sku}}</view>
+              <view wx:if="{{fish && tab === 'slot' && item.productId && item.unitPrice == null}}" class="muted">单价未设置</view>
+              <view wx:if="{{tab === 'product'}}" class="muted">预警值 {{item.warning}} · {{item.active ? '已启用' : '已停用'}}</view>
+              <view wx:if="{{tab === 'slot'}}" class="inventory-actions"><button data-id="{{item.id}}" data-mode="IN" bindtap="operation" disabled="{{!item.active || !item.productId || !item.productActive}}">入库</button><button data-id="{{item.id}}" data-mode="OUT" bindtap="operation" disabled="{{!item.active || !item.productId || !item.quantity}}">出库</button><button wx:if="{{fish && item.productId}}" data-id="{{item.id}}" bindtap="count">盘点</button><button data-id="{{item.id}}" bindtap="history">记录</button></view>
             </view>
           </view>
-          <view wx:if="{{expandedId === item.id}}" class="inventory-details">
-            <text wx:if="{{item.sku}}" class="detail-sku">{{item.sku}}</text>
-            <view wx:if="{{tab === 'product'}}" class="muted">预警值 {{item.warning}} · {{item.active ? '已启用' : '已停用'}}</view>
-            <view wx:if="{{tab === 'slot'}}" class="inventory-actions"><button data-id="{{item.id}}" data-mode="IN" bindtap="operation" disabled="{{!item.active || !item.productId || !item.productActive}}">入库</button><button data-id="{{item.id}}" data-mode="OUT" bindtap="operation" disabled="{{!item.active || !item.productId || !item.quantity}}">出库</button><button wx:if="{{fish && item.productId}}" data-id="{{item.id}}" bindtap="count">盘点</button><button data-id="{{item.id}}" bindtap="history">记录</button></view>
-          </view>
-        </view>
-        <view wx:if="{{!shown.length && !error}}" class="empty">没有符合条件的库存</view>
-        <button wx:if="{{hasMore}}" class="plain load-more" bindtap="more">加载更多</button>
-        <view wx:elif="{{shown.length}}" class="list-end">已显示全部 {{count}} {{tab === 'slot' ? '个' + slotLabel : '种' + productLabel}}</view>
-      </block>
-    </scroll-view>
+          <view wx:if="{{!shown.length && !error}}" class="empty">没有符合条件的库存</view>
+          <button wx:if="{{hasMore}}" class="plain load-more" bindtap="more">加载更多</button>
+          <view wx:elif="{{shown.length}}" class="list-end">已显示全部 {{count}} {{tab === 'slot' ? '个' + slotLabel : '种' + productLabel}}</view>
+        </block>
+      </scroll-view>
+    </view>
   </view>
   <view wx:if="{{countSlot}}" class="count-overlay">
     <view class="count-backdrop" bindtap="cancelCount"></view>

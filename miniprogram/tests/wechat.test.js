@@ -14,6 +14,12 @@ beforeEach(() => {
     if (path.endsWith('/auth/wechat/login')) authenticated = true
     if (path.endsWith('/csrf')) data = { token: 'csrf' }
     else if (path.endsWith('/auth/wechat/login') || path.endsWith('/auth/me')) data = { ...user }
+    else if (path.endsWith('/auth/wechat/demo-warehouse')) data = {
+      warehouse: { id: 9001, name: '零食演示仓库', type: 'GENERAL' },
+      products: [{ id: 10, name: '海盐薯片', quantity: 7, unit: '袋', warningLevel: 10 }],
+      shelves: [{ id: 20, name: '休闲零食架' }],
+      slots: [{ id: 30, shelfId: 20, productId: 10, quantity: 7, unit: '袋' }],
+    }
     else if (path.endsWith('/warehouses')) data = [{ id: 2, type: 'FISH_MAW', name: '鱼胶仓库' }]
     else if (path.endsWith('/preferences')) data = { weightUnit: 'JIN' }
     else assert.fail('Unexpected business request: ' + path)
@@ -30,7 +36,7 @@ beforeEach(() => {
   app.onLaunch()
 })
 
-test('opening the mini program authenticates automatically and leaves a new user pending', async () => {
+test('opening the mini program authenticates automatically and displays the snack demo before approval', async () => {
   wx.getPhoneNumber = () => assert.fail('Phone authorization must never be requested')
   wx.getPrivacySetting = () => assert.fail('Phone privacy authorization must not block login')
   app.onShow({})
@@ -44,6 +50,20 @@ test('opening the mini program authenticates automatically and leaves a new user
   assert.equal(app.user.approved, false)
   assert.equal(routes.at(-1), '/pages/pending/index')
   assert.ok(!JSON.stringify([...storage.values()]).includes('wx-login-code'))
+  const demo = loadPage('pages/pending/index')
+  await demo.onShow()
+  assert.equal(demo.data.error, '')
+  assert.equal(demo.data.demo.name, '零食演示仓库')
+  assert.equal(demo.data.tab, 'product')
+  assert.equal(demo.data.demo.products[0].amount, '7 袋')
+  assert.equal(demo.data.demo.products[0].low, true)
+  demo.selectTab({ currentTarget: { dataset: { tab: 'shelf' } } })
+  assert.equal(demo.data.tab, 'shelf')
+  assert.equal(demo.data.demo.shelves[0].slots[0].amount, '7 袋')
+  demo.toggleAccess()
+  assert.equal(demo.data.showAccess, true)
+  assert.equal(demo.data.accountId, 5)
+  assert.ok(calls.every(call => call.path.startsWith('/api/auth/')))
 })
 test('an automatically approved first login opens the workspace with operator permissions', async () => {
   user.approved = true

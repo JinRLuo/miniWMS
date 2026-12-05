@@ -2,20 +2,26 @@ const { api, query } = require('../../utils/api')
 const { guard } = require('../../utils/page')
 const { movement, weekRange } = require('../../utils/model')
 const empty = today => Object.assign({ from: '', to: '', variety: '', headCount: '', productId: '', slotId: '', type: '', operatorId: '', document: '' }, today ? weekRange(today) : {})
+const initialData = () => ({ loading: true, error: '', admin: false, rows: [], form: empty(), varieties: ['全部品种'], heads: ['全部头数'],
+  slots: [{ id: '', code: '全部库位' }], products: [{ id: '', label: '全部商品' }], productIndex: 0, operators: [{ id: '', label: '全部操作人' }],
+  types: [{ value: '', label: '全部操作' }, { value: 'IN', label: '入库' }, { value: 'OUT', label: '出库' }],
+  typeIndex: 0, varietyIndex: 0, headIndex: 0, slotIndex: 0, operatorIndex: 0, appliedRange: '', appliedSlotCode: '', page: 1, more: false, expanded: false })
+
 Page({
-  data: { loading: true, error: '', admin: false, rows: [], form: empty(), varieties: ['全部品种'], heads: ['全部头数'],
-    slots: [{ id: '', code: '全部库位' }], products: [{ id: '', label: '全部商品' }], productIndex: 0, operators: [{ id: '', label: '全部操作人' }],
-    types: [{ value: '', label: '全部操作' }, { value: 'IN', label: '入库' }, { value: 'OUT', label: '出库' }],
-    typeIndex: 0, varietyIndex: 0, headIndex: 0, slotIndex: 0, operatorIndex: 0, appliedSlotCode: '', page: 1, more: false, expanded: false },
+  data: initialData(),
+  resetView() {
+    this._applied = this._defaultRange = this._today = this._products = null
+    this.setData(initialData())
+  },
   onShow() { this.initialize() },
   async onPullDownRefresh() { try { await this.initialize() } finally { wx.stopPullDownRefresh() } },
   async initialize() {
     const version = this._version = (this._version || 0) + 1
-    this.setData({ loading: true, error: '' })
     const app = await guard(this, 'history')
     if (!app || version !== this._version) return
     const admin = app.user.role === 'ADMIN'
-    this.setData({ admin })
+    const changingSlot = app.historySlot != null && this._applied && app.historySlot !== this._applied.slotId
+    this.setData({ admin, ...(changingSlot ? { loading: true, error: '' } : {}) })
     try {
       const context = await api('/stock/context')
       if (version !== this._version) return
@@ -30,8 +36,7 @@ Page({
       })) : [])
       const initial = app.historySlot
       app.historySlot = null
-      const form = Object.assign({}, this._warehouseId && this._warehouseId !== app.warehouse.id ? empty() : this.data.form)
-      this._warehouseId = app.warehouse.id
+      const form = { ...this.data.form }
       if (this.data.fish) form.productId = ''
       else { form.variety = ''; form.headCount = '' }
       this._today = context.today
@@ -56,8 +61,12 @@ Page({
         slotIndex: Math.max(0, slots.findIndex(slot => slot.id === form.slotId)),
         operatorIndex: Math.max(0, operators.findIndex(user => user.id === form.operatorId)) })
       this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
-      await this.apply()
-    } catch (error) { if (version === this._version) this.setData({ error: error.message, loading: false }) }
+      await this.apply(false, true)
+    } catch (error) {
+      if (version !== this._version) return
+      if (error.status === 401 || error.status === 403) this.resetView()
+      this.setData({ error: this._applied ? '记录刷新失败，显示上次数据。' + error.message : error.message, loading: false })
+    }
   },
   toggle() { this.setData({ expanded: !this.data.expanded }) },
   input(event) { this.setData({ ['form.' + event.currentTarget.dataset.field]: event.detail.value }) },
@@ -81,26 +90,41 @@ Page({
     this.setData({ form: empty(this._today), varietyIndex: 0, headIndex: 0, productIndex: 0, slotIndex: 0, typeIndex: 0, operatorIndex: 0, heads: ['全部头数'] })
     await this.apply()
   },
-  async apply() {
+  search() { if (!this.data.loading) return this.apply(true) },
+  async apply(revealResults = false, refresh = false) {
     if (!this.data.form.from && !this.data.form.to && this._today) this.setData({ form: Object.assign({}, this.data.form, weekRange(this._today)) })
     if (this.data.form.from && this.data.form.to && this.data.form.from > this.data.form.to) {
       this.setData({ error: '开始日期不能晚于结束日期', loading: false }); return
     }
+    const sameQuery = refresh && !this.data.loading && this._applied &&
+      Object.keys(this.data.form).every(key => this.data.form[key] === this._applied[key])
     this._applied = Object.assign({}, this.data.form)
     const slot = this.data.slots.find(item => item.id === this._applied.slotId)
-    this.setData({ appliedSlotCode: slot && slot.id ? slot.code : '' })
-    await this.load(1)
+    const { from, to } = this._applied
+    this.setData({ appliedRange: from || to ? (from || '不限') + ' 至 ' + (to || '不限') : '',
+      appliedSlotCode: slot && slot.id ? slot.code : '' })
+    await this.load(sameQuery ? this.data.page : 1, revealResults, sameQuery)
   },
-  async load(page) {
+  async load(page, revealResults = false, keepRows = false) {
     const version = this._version = (this._version || 0) + 1
-    this.setData({ loading: true, error: '' })
+    if (!keepRows) this.setData({ loading: true, error: '' })
     try {
       const result = await api('/stock/movements' + query(Object.assign({}, this._applied, { mine: !this.data.admin, page })))
       if (version !== this._version) return
-      this.setData({ rows: result.rows.map(row => movement(row, this._preference, this._zone)), more: result.more, page })
-    } catch (error) { if (version === this._version) this.setData({ error: error.message, rows: [] }) }
-    finally { if (version === this._version) this.setData({ loading: false }) }
+      const rows = result.rows.map(row => movement(row, this._preference, this._zone))
+      this.setData({ rows, more: result.more, page, error: '', loading: false, ...(revealResults ? { expanded: false } : {}) }, () => {
+        if (revealResults && version === this._version) wx.pageScrollTo({ scrollTop: 0, duration: 0 })
+      })
+    } catch (error) {
+      if (version !== this._version) return
+      if (error.status === 401 || error.status === 403) {
+        this.resetView()
+        this.setData({ error: error.message, loading: false })
+      } else if (keepRows) {
+        this.setData({ error: '记录刷新失败，显示上次数据。' + error.message, loading: false })
+      } else this.setData({ error: error.message, rows: [], more: false, loading: false })
+    }
   },
-  previous() { if (!this.data.loading && this.data.page > 1) this.load(this.data.page - 1) },
-  next() { if (!this.data.loading && this.data.more) this.load(this.data.page + 1) },
+  previous() { if (!this.data.loading && this.data.page > 1) return this.load(this.data.page - 1, true) },
+  next() { if (!this.data.loading && this.data.more) return this.load(this.data.page + 1, true) },
 })

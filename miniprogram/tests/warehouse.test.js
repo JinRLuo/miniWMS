@@ -80,7 +80,6 @@ test('scanning an existing snack label selects its warehouse and keeps integer p
 })
 
 test('snack history uses product selection and clears another warehouse filters', async () => {
-  app.selectWarehouse(1)
   wx.request = options => {
     const url = new URL(options.url); requests.push(url)
     let data
@@ -91,8 +90,9 @@ test('snack history uses product selection and clears another warehouse filters'
     options.success({ statusCode: 200, data })
   }
   const page = loadPage('pages/history/index')
-  page._warehouseId = 2
+  await page.initialize()
   page.data.form = { ...page.data.form, variety: '白花', headCount: 33, slotId: 999 }
+  app.selectWarehouse(1)
   await page.initialize()
   assert.equal(page.data.fish, false)
   assert.equal(page.data.form.variety, '')
@@ -104,10 +104,16 @@ test('snack history uses product selection and clears another warehouse filters'
   assert.ok(!requests.at(-1).searchParams.has('headCount'))
 })
 
-test('an approved account without warehouse grants stays on the authorization page', async () => {
+test('an approved account without warehouse grants can view the demo and request warehouse access', async () => {
   wx.request = options => {
     const path = new URL(options.url).pathname
-    const data = path.endsWith('/warehouses') ? [] : { weightUnit: 'GRAM' }
+    let data
+    if (path.endsWith('/warehouses')) data = []
+    else if (path.endsWith('/auth/preferences')) data = { weightUnit: 'GRAM' }
+    else if (path.endsWith('/auth/wechat/demo-warehouse')) data = {
+      warehouse: { id: 9001, name: '零食演示仓库' }, products: [], shelves: [], slots: [],
+    }
+    else assert.fail('Unexpected request: ' + path)
     options.success({ statusCode: 200, data })
   }
   await app.loadSettings()
@@ -119,6 +125,7 @@ test('an approved account without warehouse grants stays on the authorization pa
   const page = loadPage('pages/pending/index')
   await page.refresh()
   assert.equal(page.data.accountId, 5)
+  assert.equal(page.data.demo.name, '零食演示仓库')
   assert.deepEqual(routes, [])
 })
 

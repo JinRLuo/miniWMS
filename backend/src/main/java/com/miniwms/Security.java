@@ -51,6 +51,7 @@ class Security {
                         .requestMatchers("/api/auth/login", "/api/auth/password").denyAll()
                         .requestMatchers("/api/auth/csrf", "/api/auth/wechat/login", "/error").permitAll()
                         .requestMatchers("/api/auth/wechat/web/start", "/api/auth/wechat/web/status", "/api/auth/wechat/web/complete").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/wechat/demo-warehouse").authenticated()
                         .requestMatchers("/api/auth/me", "/api/auth/profile").authenticated()
                         .requestMatchers("/api/admin/**", "/api/products", "/api/products/**", "/api/shelves", "/api/shelves/**", "/api/reports/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/slots", "/api/slots/*/qrcode").hasRole("ADMIN")
