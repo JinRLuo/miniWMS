@@ -1,6 +1,8 @@
 const { api } = require('../../utils/api')
+const { shareAppEntry } = require('../../utils/page')
 
 Page({
+  onShareAppMessage: shareAppEntry,
   data: { loading: true, busy: false, error: '', verificationCode: '', account: '', pending: false, done: false, cancelled: false },
   onLoad(query) {
     try { this._ticket = decodeURIComponent(query.scene || query.ticket || '') } catch (_) { this._ticket = '' }

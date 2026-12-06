@@ -50,4 +50,7 @@ function openHistory(slotId = '') {
   if (current && current.route === 'pages/history/index') return current.initialize()
   wx.switchTab({ url: '/pages/history/index' })
 }
-module.exports = { guard, warehouseData, openHistory, syncAccess }
+function shareAppEntry() {
+  return { path: '/pages/login/index', imageUrl: '/assets/brand-logo.png' }
+}
+module.exports = { guard, warehouseData, openHistory, syncAccess, shareAppEntry }

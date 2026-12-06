@@ -1,4 +1,6 @@
+const { shareAppEntry } = require('../../utils/page')
 Page({
+  onShareAppMessage: shareAppEntry,
   data: { busy: false, error: '' },
   onShow() { return this.connect() },
   async onPullDownRefresh() { try { await this.connect() } finally { wx.stopPullDownRefresh() } },

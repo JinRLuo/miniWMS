@@ -1,5 +1,5 @@
 const { api, ApiError } = require('../../utils/api')
-const { guard, warehouseData, syncAccess } = require('../../utils/page')
+const { guard, warehouseData, syncAccess, shareAppEntry } = require('../../utils/page')
 const { scanToken, pieceInput, pieceText, quantityInput, weightText, inputWeight, requestId, slotView, decimal } = require('../../utils/model')
 const pendingStore = require('../../utils/pending')
 
@@ -20,6 +20,7 @@ const initialData = () => ({ ...blankForm, loading: true, busy: false, locating:
   unit: '斤', inputUnit: 'JIN', metric: false, slots: [], options: [], quick: [], selected: null, pending: null })
 
 Page({
+  onShareAppMessage: shareAppEntry,
   data: initialData(),
   resetView() { this.setData(initialData()) },
   onShow() { this.load() },

@@ -1,7 +1,9 @@
 const { api } = require('../../utils/api')
 const { weightText } = require('../../utils/model')
+const { shareAppEntry } = require('../../utils/page')
 
 Page({
+  onShareAppMessage: shareAppEntry,
   data: { loading: true, busy: false, error: '', accountId: '', name: '', showAccess: false, tab: 'product', demo: null },
   onShow() { return this.refresh() },
   async onPullDownRefresh() { try { await this.refresh() } finally { wx.stopPullDownRefresh() } },

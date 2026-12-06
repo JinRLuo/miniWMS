@@ -1,5 +1,5 @@
 const { api } = require('../../utils/api')
-const { guard, openHistory } = require('../../utils/page')
+const { guard, openHistory, shareAppEntry } = require('../../utils/page')
 const { weightText, slotView, pieceText, unitPriceText } = require('../../utils/model')
 
 const compareName = (a, b) => a.localeCompare(b, 'zh-CN')
@@ -28,6 +28,7 @@ const initialData = () => ({
 })
 
 Page({
+  onShareAppMessage: shareAppEntry,
   data: initialData(),
   resetView() {
     this._products = this._slots = this._filtered = null

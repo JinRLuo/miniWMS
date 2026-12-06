@@ -1,5 +1,5 @@
 const { api, query } = require('../../utils/api')
-const { guard } = require('../../utils/page')
+const { guard, shareAppEntry } = require('../../utils/page')
 const { movement, weekRange } = require('../../utils/model')
 const empty = today => Object.assign({ from: '', to: '', variety: '', headCount: '', productId: '', slotId: '', type: '', operatorId: '', document: '' }, today ? weekRange(today) : {})
 const initialData = () => ({ loading: true, error: '', admin: false, rows: [], form: empty(), varieties: ['全部品种'], heads: ['全部头数'],
@@ -8,6 +8,7 @@ const initialData = () => ({ loading: true, error: '', admin: false, rows: [], f
   typeIndex: 0, varietyIndex: 0, headIndex: 0, slotIndex: 0, operatorIndex: 0, appliedRange: '', appliedSlotCode: '', page: 1, more: false, expanded: false })
 
 Page({
+  onShareAppMessage: shareAppEntry,
   data: initialData(),
   resetView() {
     this._applied = this._defaultRange = this._today = this._products = null

@@ -1,5 +1,5 @@
 const { api, query } = require('../../utils/api')
-const { guard, openHistory } = require('../../utils/page')
+const { guard, openHistory, shareAppEntry } = require('../../utils/page')
 const { movement } = require('../../utils/model')
 const { reportRange, stockOverview, warehouseReport } = require('../../utils/reports')
 
@@ -14,6 +14,7 @@ const initialData = () => ({
 })
 
 Page({
+  onShareAppMessage: shareAppEntry,
   data: initialData(),
   resetView() {
     this._reportVersion = (this._reportVersion || 0) + 1

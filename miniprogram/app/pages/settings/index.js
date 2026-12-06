@@ -1,6 +1,7 @@
 const { api } = require('../../utils/api')
-const { guard } = require('../../utils/page')
+const { guard, shareAppEntry } = require('../../utils/page')
 Page({
+  onShareAppMessage: shareAppEntry,
   data: { loading: true, error: '', busy: false, user: null, unit: 'JIN', saved: false, displayName: '', nameBusy: false, nameError: '', nameSaved: false },
   async onShow() {
     const app = await guard(this)

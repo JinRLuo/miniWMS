@@ -6,6 +6,19 @@ const { fresh, mockWx, instance, loadPage } = require('./helpers')
 
 beforeEach(() => { fresh(); mockWx() })
 
+test('every registered page shares the mini program entry with a fixed cover', () => {
+  const { pages } = require('../app/app.json')
+  const imageUrl = '/assets/brand-logo.png'
+  assert.ok(fs.existsSync(path.join(__dirname, '../app', imageUrl)))
+  for (const route of pages) {
+    const page = loadPage(route)
+    assert.deepEqual(page.onShareAppMessage({ from: 'menu' }), {
+      path: '/' + pages[0],
+      imageUrl,
+    }, route)
+  }
+})
+
 test('the tab bar starts on the current route and skips identical updates', () => {
   let definition
   global.Component = value => { definition = value }

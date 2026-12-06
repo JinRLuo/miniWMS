@@ -1,6 +1,6 @@
 {
   "name": "miniwms-miniprogram",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.js",
