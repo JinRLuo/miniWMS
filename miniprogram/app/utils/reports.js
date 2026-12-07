@@ -8,9 +8,9 @@ function reportRange(today, days) {
 
 function stockOverview(total, preference) {
   return {
-    stock: weightParts(total.quantity, preference, total.unit),
-    inbound: weightText(total.inbound, preference, total.unit),
-    outbound: weightText(total.outbound, preference, total.unit),
+    stock: weightParts(total.quantity, preference, total.unit, total.measureType),
+    inbound: weightText(total.inbound, preference, total.unit, total.measureType),
+    outbound: weightText(total.outbound, preference, total.unit, total.measureType),
   }
 }
 
@@ -38,8 +38,11 @@ function warehouseReport(series, products, days, unit, preference) {
   }
   const peak = Math.max(0, ...buckets.map(row => Math.max(row.inbound, row.outbound)))
   const height = value => value > 0 ? Math.max(2, 100 * value / peak) : 0
-  const ranked = products.filter(row => row.unit === unit && row.outbound > 0)
-    .sort((a, b) => b.outbound - a.outbound).slice(0, 5)
+  const unified = products.some(row => row.dashboardOutbound != null)
+  const outValue = row => unified ? Number(row.dashboardOutbound || 0) : Number(row.outbound || 0)
+  const qtyValue = row => unified && row.dashboardQuantity != null ? Number(row.dashboardQuantity) : Number(row.quantity || 0)
+  const ranked = products.filter(row => unified ? outValue(row) > 0 : row.unit === unit && row.outbound > 0)
+    .sort((a, b) => outValue(b) - outValue(a)).slice(0, 5)
   return {
     inbound: format(total.inbound), outbound: format(total.outbound),
     net: (net > 0 ? '+' : '') + format(net),
@@ -49,8 +52,8 @@ function warehouseReport(series, products, days, unit, preference) {
       inHeight: height(row.inbound), outHeight: height(row.outbound),
     })),
     ranked: ranked.map(row => ({
-      id: row.id, name: row.name, outbound: format(row.outbound), stock: format(row.quantity),
-      shareOfTop: 100 * row.outbound / ranked[0].outbound,
+      id: row.id, name: row.name, outbound: format(outValue(row)), stock: format(qtyValue(row)),
+      shareOfTop: 100 * outValue(row) / outValue(ranked[0]),
     })),
   }
 }

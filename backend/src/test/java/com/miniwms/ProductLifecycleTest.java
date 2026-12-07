@@ -53,8 +53,7 @@ class ProductLifecycleTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("解绑")));
         for (long id : List.of(source, target)) {
             var slot = db.slot(id);
-            if (warehouse == 2) stock.unbind(admin, id, new Stock.Unbind(UUID.randomUUID(), product.id(), slot.quantity(), slot.pieceCount(), null, null), warehouse);
-            else catalog.saveSlot(id, new Catalog.SlotForm(null, true), admin, warehouse);
+            stock.unbind(admin, id, new Stock.Unbind(UUID.randomUUID(), product.id(), slot.quantity(), slot.pieceCount(), null, null), warehouse);
         }
         long before = reports.summary(warehouse).products();
         mvc.perform(delete("/api/products/" + product.id()).session(session).with(csrf()).param("warehouseId", "" + warehouse)).andExpect(status().isNoContent());

@@ -61,7 +61,7 @@ Page({
         varietyIndex: Math.max(0, varieties.indexOf(form.variety)), headIndex: Math.max(0, heads.indexOf(form.headCount)),
         slotIndex: Math.max(0, slots.findIndex(slot => slot.id === form.slotId)),
         operatorIndex: Math.max(0, operators.findIndex(user => user.id === form.operatorId)) })
-      this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
+      this._preference = (app.preferences && app.preferences.weightUnit) || 'JIN'
       await this.apply(false, true)
     } catch (error) {
       if (version !== this._version) return

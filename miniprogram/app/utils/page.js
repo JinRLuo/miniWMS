@@ -1,8 +1,10 @@
+const storageSlotLabels = { FLOOR_STACK: '地堆位', PALLET: '托盘位', SHELF_LAYER: '货架层', GRID_RACK: '格子' }
 function warehouseData(app) {
   const warehouse = app.warehouse || {}
   const fish = warehouse.type === 'FISH_MAW'
+  const storageType = warehouse.defaultStorageType || (fish ? 'GRID_RACK' : 'SHELF_LAYER')
   return { currentWarehouse: warehouse, warehouses: app.warehouses || [], fish,
-    slotLabel: fish ? '格子' : '货架层', productLabel: fish ? '规格' : '商品' }
+    slotLabel: storageSlotLabels[storageType] || '库位', productLabel: fish ? '规格' : '商品' }
 }
 // A tab can keep its rendered data only while the same account has the same access.
 function syncAccess(page, app) {

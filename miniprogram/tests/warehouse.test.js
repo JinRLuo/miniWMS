@@ -141,3 +141,52 @@ test('revoked warehouse selections fall back to an authorized warehouse and cann
   assert.equal(app.warehouse.id, 1)
   assert.throws(() => app.selectWarehouse(9), /不可用/)
 })
+
+test('custom floor-stack dry goods warehouse supports both weight (metric/jin) and count items without fish pieces', async () => {
+  const dryWarehouse = { id: 3, name: '干货仓库', type: 'GENERAL', defaultStorageType: 'FLOOR_STACK', active: true }
+  app.warehouses = [...warehouses, dryWarehouse]
+  app.selectWarehouse(3)
+  app.preferences = { weightUnit: 'GRAM' }
+  const weightSlot = { id: 30, warehouseId: 3, productId: 40, code: 'D01-01', storageType: 'FLOOR_STACK',
+    unit: '斤', measureType: 'WEIGHT', headCount: null, pieceCount: null, quantity: 2, unitPrice: 28.5,
+    active: true, productActive: true, productName: '新疆红枣', sku: 'GH-001' }
+  const countSlot = { id: 31, warehouseId: 3, productId: 41, code: 'S01-1', storageType: 'SHELF_LAYER',
+    unit: '瓶', measureType: 'COUNT', headCount: null, pieceCount: null, quantity: 12, unitPrice: 15,
+    active: true, productActive: true, productName: '酱油', sku: 'GH-002' }
+  wx.request = options => {
+    const url = new URL(options.url)
+    if (url.pathname.endsWith('/stock/context')) options.success({ statusCode: 200, data: { locations: [weightSlot, countSlot] } })
+    else assert.fail('Unexpected request: ' + url.pathname)
+  }
+  const page = loadPage('pages/operations/index')
+  await page.load()
+  assert.equal(page.data.slotLabel, '地堆位')
+  assert.equal(page.data.fish, false)
+
+  // Select weight slot in dry goods warehouse: metric unit toggle works, decimal allowed, no pieceCount required
+  page.select(weightSlot)
+  assert.equal(page.data.isWeight, true)
+  assert.equal(page.data.metric, true)
+  assert.equal(page.data.unit, 'g')
+  assert.equal(page.data.selected.amount, '1 kg')
+  assert.equal(page.data.selected.unitPriceLabel, '28.50 元/500g')
+  page.input({ currentTarget: { dataset: { field: 'quantity' } }, detail: { value: '500' } })
+  assert.equal(page.validate(), 1)
+  assert.equal(page.data.preview, '1.5 kg')
+  page.changeInputUnit({ currentTarget: { dataset: { unit: 'KILOGRAM' } } })
+  assert.equal(page.data.unit, 'kg')
+  assert.equal(page.data.quantity, '0.5')
+
+  // Select count slot in the same warehouse: integer only, unitPrice shows 元/瓶
+  page.select(countSlot)
+  assert.equal(page.data.isWeight, false)
+  assert.equal(page.data.metric, false)
+  assert.equal(page.data.unit, '瓶')
+  assert.equal(page.data.selected.amount, '12 瓶')
+  assert.equal(page.data.selected.unitPriceLabel, '15.00 元/瓶')
+  page.input({ currentTarget: { dataset: { field: 'quantity' } }, detail: { value: '1.5' } })
+  assert.throws(() => page.validate(), /整数/)
+  page.input({ currentTarget: { dataset: { field: 'quantity' } }, detail: { value: '3' } })
+  assert.equal(page.validate(), 3)
+  assert.equal(page.data.preview, '15 瓶')
+})

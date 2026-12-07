@@ -82,7 +82,7 @@ onMounted(load)
         <tbody><tr v-for="user in rows" :key="user.id"><td>{{ user.displayName }}<small class="code">{{ user.username }}</small></td><td>#{{ user.id }}</td>
           <td>{{ user.wechatBound ? '微信登录' : '历史账号（已停用密码登录）' }}</td>
           <td>{{ user.role === 'ADMIN' ? '管理员' : '仓库操作员' }}</td>
-          <td>{{ warehouses.filter(w => user.warehouseIds.includes(w.id)).map(w => w.name).join('、') || '无' }}</td>
+          <td>{{ warehouses.filter(w => user.warehouseIds.includes(w.id)).map(w => w.name + (w.active === false ? '（已归档）' : '')).join('、') || '无' }}</td>
           <td><span :class="['badge', user.active && user.approved ? 'in' : 'neutral']">{{ accountStatus(user) }}</span></td>
           <td><div class="row-actions">
             <button class="text-button" @click="open(user)">{{ needsAccess(user) ? '授权' : '编辑' }}</button>
@@ -113,8 +113,8 @@ onMounted(load)
         <label class="field">角色<AppSelect v-model="form.role" label="角色" :options="[{ value: 'OPERATOR', label: '仓库操作员' }, { value: 'ADMIN', label: '管理员' }] as const" /></label>
         <label class="field">账号状态<AppSelect v-model="form.status" label="账号状态" :options="statusOptions" :disabled="selected?.id === currentUserId" /></label>
         <div class="field"><span>可访问仓库</span>
-          <label v-for="warehouse in warehouses" :key="warehouse.id" class="check">
-            <input v-model="form.warehouseIds" type="checkbox" :value="warehouse.id"> {{ warehouse.name }}
+          <label v-for="warehouse in warehouses.filter(w => w.active !== false || form.warehouseIds.includes(w.id))" :key="warehouse.id" class="check">
+            <input v-model="form.warehouseIds" type="checkbox" :value="warehouse.id"> {{ warehouse.name }}{{ warehouse.active === false ? '（已归档）' : '' }}
           </label>
           <small>账号启用后，员工只能访问勾选的仓库。留空表示无仓库权限。</small>
         </div>

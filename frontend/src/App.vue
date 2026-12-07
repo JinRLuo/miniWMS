@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from 'vue'
-import { Archive, ArrowDownUp, BarChart3, Boxes, ChevronRight, ClipboardList, LayoutDashboard, LogOut, ScanLine, Settings as SettingsIcon, Warehouse, Users as UserIcon } from 'lucide-vue-next'
+import { Archive, ArrowDownUp, BarChart3, Boxes, Building2, ChevronRight, ClipboardList, LayoutDashboard, LogOut, ScanLine, Settings as SettingsIcon, Warehouse, Users as UserIcon } from 'lucide-vue-next'
 import { api, ApiError, errorMessage, setWarehouse } from './api'
-import type { Account, Product, ProductChoice, Shelf, Slot, SlotChoice, OperatorChoice, StockWorkspace, Summary, Warehouse as WarehouseInfo } from './model'
+import { storageTypeLabel, warehouseStorageType, type Account, type Product, type ProductChoice, type Shelf, type Slot, type SlotChoice, type OperatorChoice, type StockWorkspace, type Summary, type Warehouse as WarehouseInfo } from './model'
 import DemoWarehouse from './components/DemoWarehouse.vue'
 import Dashboard from './components/Dashboard.vue'
 import StockForm from './components/StockForm.vue'
@@ -10,6 +10,7 @@ import CatalogView from './components/CatalogView.vue'
 import History from './components/History.vue'
 import Reports from './components/Reports.vue'
 import Users from './components/Users.vue'
+import WarehousesView from './components/Warehouses.vue'
 import Settings from './components/Settings.vue'
 import WeChatLogin from './components/WeChatLogin.vue'
 import EmployeeName from './components/EmployeeName.vue'
@@ -20,11 +21,11 @@ import { showTransfers } from './features'
 const warehouses = ref<WarehouseInfo[]>([])
 const warehouseAccessLoaded = ref(false)
 const warehouseId = ref(2)
-const warehouse = computed(() => warehouses.value.find(w => w.id === warehouseId.value) ?? { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' as const })
+const warehouse = computed(() => warehouses.value.find(w => w.id === warehouseId.value) ?? { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' as const, defaultStorageType: 'GRID_RACK' as const })
 const warehouseOptions = computed(() => warehouses.value.map(w => ({
   value: w.id,
   label: w.name,
-  description: w.type === 'FISH_MAW' ? '按格子 · ' + (preferences.value.weightUnit === 'GRAM' ? '克/千克' : '斤') : '按货架层',
+  description: storageTypeLabel[warehouseStorageType(w)] + ' · ' + ((w.dashboardUnit ?? (w.type === 'FISH_MAW' ? 'WEIGHT' : 'COUNT')) === 'WEIGHT' ? (preferences.value.weightUnit === 'GRAM' ? '克/千克' : '斤') : '按件数'),
 })))
 const fish = computed(() => warehouse.value.type === 'FISH_MAW')
 
@@ -36,10 +37,11 @@ const navItems = [
   { id: 'operations', name: '库存操作', icon: ArrowDownUp },
   { id: 'history', name: '出入库记录', icon: ClipboardList },
   { id: 'reports', name: '统计报表', icon: BarChart3 },
+  { id: 'warehouses', name: '仓库管理', icon: Building2 },
   { id: 'users', name: '账号管理', icon: UserIcon },
   { id: 'settings', name: '个人设置', icon: SettingsIcon },
 ]
-const mobileItems = [navItems[0], navItems[4], navItems[3], navItems[5], navItems[8]]
+const mobileItems = [navItems[0], navItems[4], navItems[3], navItems[5], navItems[9]]
 const mobile = ref(false)
 const page = ref('dashboard')
 const token = ref<string | null>(null)
@@ -54,7 +56,7 @@ const checkingStock = ref(false)
 let navigationVersion = 0
 const user = ref<Account>()
 const preferences = ref<Preferences>({ weightUnit: 'JIN' })
-provide(weightUnitKey, computed(() => fish.value ? preferences.value.weightUnit : 'JIN'))
+provide(weightUnitKey, computed(() => preferences.value.weightUnit))
 const summary = ref<Summary>()
 const workspaceReady = ref(false)
 const workspaceInfo = ref({ zone: 'Asia/Shanghai', today: '' })
@@ -77,7 +79,7 @@ const title = computed(() => fish.value && page.value === 'products' ? '鱼胶�
 const isAdmin = computed(() => user.value?.role === 'ADMIN')
 const operatorPages = new Set(['dashboard', 'operations', 'history', 'settings'])
 const allowedPage = (id: string) => (isAdmin.value || operatorPages.has(id)) &&
-  (!warehouseAccessLoaded.value || warehouses.value.length > 0 || id === 'settings' || id === 'users')
+  (!warehouseAccessLoaded.value || warehouses.value.length > 0 || id === 'settings' || id === 'users' || id === 'warehouses')
 const navigation = computed(() => navItems.filter(item => allowedPage(item.id)))
 const mobileNavigation = computed(() => mobileItems.filter(item => allowedPage(item.id)))
 
@@ -440,11 +442,12 @@ onBeforeUnmount(() => {
       <button class="text-button" :disabled="busy" @click="logout">退出当前账号</button>
     </div>
   </main>
-  <main v-else-if="user.approved === false || (warehouseAccessLoaded && !warehouses.length && !['users', 'settings'].includes(page))" class="page demo-page">
+  <main v-else-if="user.approved === false || (warehouseAccessLoaded && !warehouses.length && !['users', 'settings', 'warehouses'].includes(page))" class="page demo-page">
     <div class="panel dashboard-actions">
       <div><h2>正式仓库授权</h2><p>将账号编号 #{{ user.id }} 告知管理员。获得授权后，刷新即可进入正式仓库。</p></div>
       <div class="toolbar-end">
         <button class="primary" :disabled="busy" @click="refreshApproval">{{ busy ? '刷新中…' : '刷新授权状态' }}</button>
+        <a v-if="isAdmin && user.approved" class="text-button" href="/admin/warehouses">管理仓库</a>
         <a v-if="isAdmin && user.approved" class="text-button" href="/admin/users">管理账号授权</a>
         <button class="text-button" @click="logout">退出当前账号</button>
       </div>
@@ -486,7 +489,8 @@ onBeforeUnmount(() => {
           本笔库存操作已入账，当前库存刷新失败。<button class="text-button" @click="retryData">刷新库存</button>
         </p>
         <p v-else-if="dataError" class="error" role="alert">{{ dataError }} <button class="text-button" @click="retryData">重试</button></p>
-        <Users v-if="page === 'users' && isAdmin" :current-user-id="user.id" @changed="refreshApproval" />
+        <WarehousesView v-if="page === 'warehouses' && isAdmin" :current-user-id="user.id" :current-warehouse-id="warehouseId" @changed="refreshApproval" @enter="switchWarehouse" />
+        <Users v-else-if="page === 'users' && isAdmin" :current-user-id="user.id" @changed="refreshApproval" />
         <Settings v-else-if="page === 'settings'" :preferences="preferences" :account="user" @saved="preferences = $event" @account-saved="user = $event" />
         <p v-else-if="!workspaceReady && !dataError" class="empty" role="status">正在读取仓库数据…</p>
         <template v-if="workspaceReady">

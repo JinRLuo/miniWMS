@@ -36,7 +36,7 @@ async function save() {
           <input v-model="unit" type="radio" name="weight-unit" :value="choice.value"><span><strong>{{ choice.title }}</strong><small>{{ choice.description }}</small></span>
         </label>
       </fieldset>
-      <p class="preferences-note">鱼胶库存、出入库、报表和 CSV 导出会使用所选单位。满 1000g 自动显示为 kg，输入时可切换克或千克，默认克，最小精度为 0.5g。头数仍表示每斤的个数。</p>
+      <p class="preferences-note">所有按重量计量的商品（如鱼胶、干货称重品）的库存、出入库、报表和 CSV 导出都会使用所选单位。满 1000g 自动显示为 kg，输入时可切换克或千克，默认克，最小精度为 0.5g。头数仍表示每斤的个数。</p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <div class="preferences-actions"><span v-if="saved" class="preferences-saved" role="status"><Check :size="17" />已保存，仅对当前账号生效</span>
         <button class="primary" :disabled="busy">{{ busy ? '保存中…' : '保存设置' }}</button></div>

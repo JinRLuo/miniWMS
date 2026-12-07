@@ -93,7 +93,19 @@ class WarehouseApi {
     }
 
     @GetMapping("/admin/warehouses")
-    List<Warehouses.Warehouse> allWarehouses() { return warehouses.list(); }
+    List<Warehouses.Warehouse> allWarehouses() { return warehouses.listAll(); }
+
+    @PostMapping("/admin/warehouses")
+    Warehouses.Warehouse createWarehouse(@Valid @RequestBody Warehouses.Form form,
+                                         @AuthenticationPrincipal Accounts.Principal user) {
+        return warehouses.save(null, form, user.id());
+    }
+
+    @PutMapping("/admin/warehouses/{id}")
+    Warehouses.Warehouse updateWarehouse(@PathVariable long id, @Valid @RequestBody Warehouses.Form form,
+                                         @AuthenticationPrincipal Accounts.Principal user) {
+        return warehouses.save(id, form, user.id());
+    }
 
     @GetMapping("/products")
     List<Catalog.Product> products(@RequestParam(defaultValue="1") long warehouseId) { return catalog.products(warehouseId); }

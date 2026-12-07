@@ -21,13 +21,17 @@ class Reports {
                    Long productId, Long slotId, Long sourceSlotId, Long targetSlotId, Long warehouseId, String variety, BigDecimal headCount,
                    Long operatorId) {}
     record Movement(long id, long createdAt, Stock.Type type, String documentNo, String sku, String product,
-                    String slot, BigDecimal quantity, BigDecimal beforeQty, BigDecimal afterQty, String operator, String note, String unit, BigDecimal headCount, Integer pieceCount, Integer beforePieces, Integer afterPieces) {}
+                    String slot, BigDecimal quantity, BigDecimal beforeQty, BigDecimal afterQty, String operator, String note,
+                    String unit, Warehouses.MeasureType measureType, BigDecimal headCount, Integer pieceCount, Integer beforePieces, Integer afterPieces) {}
     record Transfer(long id, long createdAt, String transferNo, String sku, String product, String source,
-                    String target, BigDecimal quantity, String operator, String note, String unit, Integer pieceCount) {}
+                    String target, BigDecimal quantity, String operator, String note, String unit, Warehouses.MeasureType measureType, Integer pieceCount) {}
     record Page<T>(List<T> rows, boolean more) {}
     record Trend(LocalDate date, BigDecimal inbound, BigDecimal outbound) {}
-    record ProductStats(long id, String sku, String name, String unit, BigDecimal inbound, BigDecimal outbound, BigDecimal quantity, Long inboundPieces, Long outboundPieces, Long pieceCount) {}
-    record UnitTotal(String unit, BigDecimal quantity, BigDecimal inbound, BigDecimal outbound) {}
+    record ProductStats(long id, String sku, String name, String unit, Warehouses.MeasureType measureType,
+                        BigDecimal unitWeight, BigDecimal inbound, BigDecimal outbound, BigDecimal quantity,
+                        BigDecimal dashboardInbound, BigDecimal dashboardOutbound, BigDecimal dashboardQuantity,
+                        Long inboundPieces, Long outboundPieces, Long pieceCount) {}
+    record UnitTotal(String unit, Warehouses.MeasureType measureType, BigDecimal quantity, BigDecimal inbound, BigDecimal outbound) {}
     record Summary(long products, long occupiedSlots, long slots, long lowStock, List<UnitTotal> units,
                    String zone, LocalDate today) {}
 
@@ -44,13 +48,14 @@ class Reports {
         JOIN users u ON u.id=t.operator_id JOIN stock_movements m ON m.transfer_id=t.id AND m.type='TRANSFER_OUT'
         """;
     private static final String MOVEMENT_COLUMNS = """
-        SELECT m.*, p.sku, p.name, p.unit, p.head_count, s.code, u.display_name
+        SELECT m.*, p.sku, p.name, p.unit, p.measure_type, p.head_count, s.code, u.display_name
         """;
     private static final RowMapper<Movement> MOVEMENT = (r, n) -> new Movement(r.getLong("id"), r.getLong("created_at"),
             Stock.Type.valueOf(r.getString("type")), r.getString("document_no"), r.getString("sku"), r.getString("name"),
             r.getString("code"), r.getBigDecimal("quantity"), r.getBigDecimal("before_qty"), r.getBigDecimal("after_qty"),
-            r.getString("display_name"), r.getString("note"), r.getString("unit"), Catalog.decimal(r.getBigDecimal("head_count")), r.getObject("piece_count", Integer.class),
-            r.getObject("before_pieces", Integer.class), r.getObject("after_pieces", Integer.class));
+            r.getString("display_name"), r.getString("note"), r.getString("unit"),
+            Warehouses.MeasureType.valueOf(r.getString("measure_type")), Catalog.decimal(r.getBigDecimal("head_count")),
+            r.getObject("piece_count", Integer.class), r.getObject("before_pieces", Integer.class), r.getObject("after_pieces", Integer.class));
 
     private final WarehouseDb db;
     private final Warehouses warehouses;
@@ -65,21 +70,24 @@ class Reports {
     Summary summary() { return summary(1); }
 
     Summary summary(long warehouseId) {
-        warehouses.get(warehouseId);
+        var warehouse = warehouses.get(warehouseId);
         var day = LocalDate.now(zone);
         var totals = db.jdbc.queryForMap("""
             SELECT (SELECT COUNT(*) FROM products WHERE active=TRUE AND warehouse_id=?) AS product_count,
                    (SELECT COUNT(*) FROM shelf_slots s JOIN shelves h ON h.id=s.shelf_id
-                    WHERE s.active=TRUE AND h.warehouse_id=?) AS slot_count,
+                    WHERE s.active=TRUE AND s.deleted=FALSE AND h.warehouse_id=?) AS slot_count,
                    (SELECT COUNT(*) FROM shelf_slots s JOIN shelves h ON h.id=s.shelf_id JOIN inventory i ON i.slot_id=s.id
-                    WHERE s.active=TRUE AND i.quantity>0 AND h.warehouse_id=?) AS occupied,
+                    WHERE s.active=TRUE AND s.deleted=FALSE AND i.quantity>0 AND h.warehouse_id=?) AS occupied,
                    (SELECT COUNT(*) FROM products p WHERE p.active=TRUE AND p.warehouse_id=? AND p.warning_level >
                         (SELECT COALESCE(SUM(i.quantity),0) FROM shelf_slots s JOIN inventory i ON i.slot_id=s.id
                          WHERE s.product_id=p.id)) AS warning
             """, warehouseId, warehouseId, warehouseId, warehouseId);
-        var units = db.jdbc.query("""
-            SELECT p.unit, COALESCE(SUM(i.quantity),0) AS quantity,
-                   COALESCE(SUM(m.inbound),0) AS inbound, COALESCE(SUM(m.outbound),0) AS outbound
+        boolean weightDashboard = warehouse.dashboardUnit() == Warehouses.DashboardUnit.WEIGHT;
+        String factor = weightDashboard ? "CASE WHEN p.measure_type='WEIGHT' THEN 1 ELSE COALESCE(p.unit_weight, 0) END" : "1";
+        var unified = db.jdbc.queryForMap("""
+            SELECT COALESCE(SUM(COALESCE(i.quantity,0) * (%s)), 0) AS quantity,
+                   COALESCE(SUM(COALESCE(m.inbound,0) * (%s)), 0) AS inbound,
+                   COALESCE(SUM(COALESCE(m.outbound,0) * (%s)), 0) AS outbound
             FROM products p
             LEFT JOIN (SELECT s.product_id, SUM(i.quantity) AS quantity FROM shelf_slots s
                 JOIN inventory i ON i.slot_id=s.id GROUP BY s.product_id) i ON i.product_id=p.id
@@ -87,9 +95,14 @@ class Reports {
                 SUM(CASE WHEN type='IN' THEN quantity ELSE 0 END) AS inbound,
                 SUM(CASE WHEN type='OUT' THEN quantity ELSE 0 END) AS outbound
                 FROM stock_movements WHERE created_at>=? AND created_at<? GROUP BY product_id) m ON m.product_id=p.id
-            WHERE p.warehouse_id=? GROUP BY p.unit ORDER BY p.unit
-            """, (r,n) -> new UnitTotal(r.getString("unit"), r.getBigDecimal("quantity"),
-                r.getBigDecimal("inbound"), r.getBigDecimal("outbound")), start(day), start(day.plusDays(1)), warehouseId);
+            WHERE p.warehouse_id=?
+            """.formatted(factor, factor, factor), start(day), start(day.plusDays(1)), warehouseId);
+        var units = List.of(new UnitTotal(
+                weightDashboard ? "斤" : "件",
+                weightDashboard ? Warehouses.MeasureType.WEIGHT : Warehouses.MeasureType.COUNT,
+                Catalog.decimal((BigDecimal) unified.get("quantity")),
+                Catalog.decimal((BigDecimal) unified.get("inbound")),
+                Catalog.decimal((BigDecimal) unified.get("outbound"))));
         return new Summary(value(totals, "product_count"), value(totals, "occupied"), value(totals, "slot_count"),
                 value(totals, "warning"), units, zone.getId(), day);
     }
@@ -103,11 +116,13 @@ class Reports {
     Page<Transfer> transfers(Filters filters, Accounts.Principal actor, int page) {
         var query = conditions(filters, actor, true);
         return page("""
-            SELECT t.*, p.sku, p.name, p.unit, src.code AS source, dst.code AS target, u.display_name, m.note
+            SELECT t.*, p.sku, p.name, p.unit, p.measure_type, src.code AS source, dst.code AS target, u.display_name, m.note
             """ + TRANSFERS + query.sql() + " ORDER BY t.created_at DESC,t.id DESC",
                 (r, n) -> new Transfer(r.getLong("id"), r.getLong("created_at"), r.getString("transfer_no"),
                         r.getString("sku"), r.getString("name"), r.getString("source"), r.getString("target"),
-                        r.getBigDecimal("quantity"), r.getString("display_name"), r.getString("note"), r.getString("unit"), r.getObject("piece_count", Integer.class)),
+                        r.getBigDecimal("quantity"), r.getString("display_name"), r.getString("note"),
+                        r.getString("unit"), Warehouses.MeasureType.valueOf(r.getString("measure_type")),
+                        r.getObject("piece_count", Integer.class)),
                 query.args(), page);
     }
 
@@ -121,7 +136,7 @@ class Reports {
         db.jdbc.query(MOVEMENT_COLUMNS + MOVEMENTS + query.sql() + " ORDER BY m.created_at DESC,m.id DESC",
                 (ResultSet row) -> {
                     var m = MOVEMENT.mapRow(row, row.getRow());
-                    var displayUnit = m.headCount() == null ? UserPreferences.WeightUnit.JIN : weightUnit;
+                    var displayUnit = m.measureType() == Warehouses.MeasureType.WEIGHT ? weightUnit : UserPreferences.WeightUnit.JIN;
                     var scale = displayUnit.exportScale(m.unit(), m.quantity(), m.beforeQty(), m.afterQty());
                     try {
                         csv(writer, Instant.ofEpochMilli(m.createdAt()).atZone(zone).toOffsetDateTime().toString(),
@@ -154,30 +169,27 @@ class Reports {
 
     List<Trend> trend(LocalDate from, LocalDate to, Period period, long warehouseId, String unit,
                       String variety, BigDecimal headCount) {
-        warehouses.get(warehouseId);
+        var warehouse = warehouses.get(warehouseId);
         var dates = dates(from, to);
         Map<LocalDate, BigDecimal[]> buckets = new LinkedHashMap<>();
         for (var day = dates.from(); !day.isAfter(dates.to()); day = day.plusDays(1)) {
             buckets.computeIfAbsent(bucket(day, period), ignored -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
         }
-        StringBuilder conditions = new StringBuilder(" WHERE m.created_at>=? AND m.created_at<? AND m.type IN ('IN','OUT') AND p.warehouse_id=? AND p.unit=?");
-        List<Object> args = new ArrayList<>(List.of(start(dates.from()), start(dates.to().plusDays(1)), warehouseId, trendUnit(warehouseId, unit)));
+        boolean weightDashboard = warehouse.dashboardUnit() == Warehouses.DashboardUnit.WEIGHT;
+        String amountExpr = weightDashboard
+                ? "m.quantity * CASE WHEN p.measure_type='WEIGHT' THEN 1 ELSE COALESCE(p.unit_weight, 0) END"
+                : "m.quantity";
+        StringBuilder conditions = new StringBuilder(" WHERE m.created_at>=? AND m.created_at<? AND m.type IN ('IN','OUT') AND p.warehouse_id=?");
+        List<Object> args = new ArrayList<>(List.of(start(dates.from()), start(dates.to().plusDays(1)), warehouseId));
         fishFilters(conditions, args, variety, headCount);
-        db.jdbc.query("SELECT m.created_at,m.type,m.quantity FROM stock_movements m JOIN products p ON p.id=m.product_id" + conditions,
+        db.jdbc.query("SELECT m.created_at,m.type," + amountExpr + " AS amount FROM stock_movements m JOIN products p ON p.id=m.product_id" + conditions,
             (ResultSet row) -> {
                 var day = Instant.ofEpochMilli(row.getLong(1)).atZone(zone).toLocalDate();
                 var values = buckets.get(bucket(day, period));
                 int index = "IN".equals(row.getString(2)) ? 0 : 1;
                 values[index] = values[index].add(row.getBigDecimal(3));
             }, args.toArray());
-        return buckets.entrySet().stream().map(e -> new Trend(e.getKey(), e.getValue()[0], e.getValue()[1])).toList();
-    }
-
-    private String trendUnit(long warehouseId, String unit) {
-        warehouses.get(warehouseId);
-        if (unit != null && !unit.isBlank()) return unit;
-        var units = db.jdbc.queryForList("SELECT DISTINCT unit FROM products WHERE warehouse_id=? ORDER BY unit", String.class, warehouseId);
-        return units.isEmpty() ? "" : units.get(0);
+        return buckets.entrySet().stream().map(e -> new Trend(e.getKey(), Catalog.decimal(e.getValue()[0]), Catalog.decimal(e.getValue()[1]))).toList();
     }
 
     List<ProductStats> products(LocalDate from, LocalDate to) { return products(from, to, 1); }
@@ -187,14 +199,19 @@ class Reports {
     }
 
     List<ProductStats> products(LocalDate from, LocalDate to, long warehouseId, String variety, BigDecimal headCount) {
-        warehouses.get(warehouseId);
+        var warehouse = warehouses.get(warehouseId);
         var dates = dates(from, to);
+        boolean weightDashboard = warehouse.dashboardUnit() == Warehouses.DashboardUnit.WEIGHT;
+        String factor = weightDashboard ? "CASE WHEN p.measure_type='WEIGHT' THEN 1 ELSE COALESCE(p.unit_weight, 0) END" : "1";
         StringBuilder conditions = new StringBuilder(" WHERE p.warehouse_id=?");
         List<Object> args = new ArrayList<>(List.of(start(dates.from()), start(dates.to().plusDays(1)), warehouseId));
         fishFilters(conditions, args, variety, headCount);
         return db.jdbc.query("""
-            SELECT p.id, p.sku, p.name, p.unit, COALESCE(m.inbound,0) AS inbound, COALESCE(m.outbound,0) AS outbound,
-                   COALESCE(i.quantity,0) AS quantity,
+            SELECT p.id, p.sku, p.name, p.unit, p.measure_type, p.unit_weight,
+                   COALESCE(m.inbound,0) AS inbound, COALESCE(m.outbound,0) AS outbound, COALESCE(i.quantity,0) AS quantity,
+                   COALESCE(m.inbound,0) * (%s) AS dashboard_inbound,
+                   COALESCE(m.outbound,0) * (%s) AS dashboard_outbound,
+                   COALESCE(i.quantity,0) * (%s) AS dashboard_quantity,
                    CASE WHEN p.head_count IS NULL OR m.inbound_unknown>0 THEN NULL ELSE COALESCE(m.inbound_pieces,0) END AS inbound_pieces,
                    CASE WHEN p.head_count IS NULL OR m.outbound_unknown>0 THEN NULL ELSE COALESCE(m.outbound_pieces,0) END AS outbound_pieces,
                    CASE WHEN p.head_count IS NULL OR i.unknown_counts>0 THEN NULL ELSE COALESCE(i.piece_count,0) END AS piece_count
@@ -211,9 +228,14 @@ class Reports {
             LEFT JOIN (SELECT s.product_id,SUM(i.quantity) AS quantity, SUM(i.piece_count) AS piece_count,
                           SUM(CASE WHEN i.piece_count IS NULL THEN 1 ELSE 0 END) AS unknown_counts FROM inventory i JOIN shelf_slots s ON s.id=i.slot_id
                    GROUP BY s.product_id) i ON i.product_id=p.id
-            """ + conditions + " ORDER BY outbound DESC,p.sku", (r, n) -> new ProductStats(r.getLong("id"), r.getString("sku"), r.getString("name"), r.getString("unit"),
+            """.formatted(factor, factor, factor) + conditions + " ORDER BY dashboard_outbound DESC,p.sku", (r, n) -> new ProductStats(
+                r.getLong("id"), r.getString("sku"), r.getString("name"), r.getString("unit"),
+                Warehouses.MeasureType.valueOf(r.getString("measure_type")), Catalog.decimal(r.getBigDecimal("unit_weight")),
                 r.getBigDecimal("inbound"), r.getBigDecimal("outbound"), r.getBigDecimal("quantity"),
-                r.getObject("inbound_pieces", Long.class), r.getObject("outbound_pieces", Long.class), r.getObject("piece_count", Long.class)), args.toArray());
+                Catalog.decimal(r.getBigDecimal("dashboard_inbound")), Catalog.decimal(r.getBigDecimal("dashboard_outbound")),
+                Catalog.decimal(r.getBigDecimal("dashboard_quantity")),
+                r.getObject("inbound_pieces", Long.class), r.getObject("outbound_pieces", Long.class),
+                r.getObject("piece_count", Long.class)), args.toArray());
     }
 
     private Query conditions(Filters f, Accounts.Principal actor, boolean transfer) {

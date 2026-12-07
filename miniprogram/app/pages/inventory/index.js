@@ -1,6 +1,6 @@
 const { api } = require('../../utils/api')
 const { guard, openHistory, shareAppEntry } = require('../../utils/page')
-const { weightText, slotView, pieceText, unitPriceText } = require('../../utils/model')
+const { weightText, convertedWeightText, slotView, pieceText, unitPriceText } = require('../../utils/model')
 
 const compareName = (a, b) => a.localeCompare(b, 'zh-CN')
 const sortFields = [
@@ -76,13 +76,14 @@ Page({
     try {
       const [products, slots, shelves] = await Promise.all([api('/products'), api('/slots'), api('/shelves')])
       if (version !== this._version) return
-      const preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
+      const preference = (app.preferences && app.preferences.weightUnit) || 'JIN'
       this._products = products.map(product => Object.assign({}, product, {
-        amount: weightText(product.quantity, preference, product.unit),
-        warning: product.warningLevel === null ? '未设置' : weightText(product.warningLevel, preference, product.unit),
+        amount: weightText(product.quantity, preference, product.unit, product.measureType),
+        convertedWeight: convertedWeightText(product.quantity, product, preference),
+        warning: product.warningLevel === null ? '未设置' : weightText(product.warningLevel, preference, product.unit, product.measureType),
         low: product.active && product.warningLevel !== null && product.quantity < product.warningLevel,
         pieces: pieceText(product.pieceCount),
-        unitPriceLabel: unitPriceText(product.unitPrice, preference),
+        unitPriceLabel: unitPriceText(product.unitPrice, preference, product.unit, product.measureType),
       }))
       const shelfNames = new Map(shelves.map(shelf => [shelf.id, shelf.name]))
       this._slots = slots.map(slot => Object.assign(slotView(slot, preference), { shelfName: shelfNames.get(slot.shelfId) || '' }))

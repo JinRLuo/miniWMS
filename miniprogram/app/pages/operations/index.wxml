@@ -59,15 +59,15 @@
     </view>
     <view class="quantity-fields {{fish ? 'two-col' : ''}}">
       <view class="field">
-        <text class="field-label">{{mode === 'IN' ? '入库' : '出库'}}{{fish ? '重量' : '数量'}}{{unit ? '（' + unit + '）' : ''}}</text>
-        <input type="{{fish ? 'digit' : 'number'}}" value="{{quantity}}" data-field="quantity" bindinput="input" placeholder="{{fish ? '输入实际重量' : '输入整数数量'}}" disabled="{{busy || pending || locating}}" maxlength="20" />
+        <text class="field-label">{{mode === 'IN' ? '入库' : '出库'}}{{isWeight ? '重量' : '数量'}}{{unit ? '（' + unit + '）' : ''}}</text>
+        <input type="{{isWeight ? 'digit' : 'number'}}" value="{{quantity}}" data-field="quantity" bindinput="input" placeholder="{{isWeight ? '输入实际重量' : '输入整数数量'}}" disabled="{{busy || pending || locating}}" maxlength="20" />
       </view>
       <view wx:if="{{fish}}" class="field">
         <text class="field-label">{{mode === 'IN' ? '入库' : '出库'}}个数（个）</text>
         <input type="number" value="{{pieceCount}}" data-field="pieceCount" bindinput="input" placeholder="输入实际个数" disabled="{{busy || pending || locating}}" maxlength="10" />
       </view>
     </view>
-    <view class="muted field-hint">{{fish ? '填写实称重量和实际个数。最小精度 ' + (metric ? '0.5 g（0.0005 kg）' : '0.001 斤') + '。' : '按商品单位填写整数数量。'}}</view>
+    <view class="muted field-hint">{{fish ? '填写实称重量和实际个数。最小精度 ' + (metric ? '0.5 g（0.0005 kg）' : '0.001 斤') + '。' : isWeight ? '填写实称重量。最小精度 ' + (metric ? '0.5 g（0.0005 kg）' : '0.001 斤') + '。' : '按商品单位填写整数数量。'}}</view>
     <button class="plain note-toggle" bindtap="toggleNote" disabled="{{busy || locating}}" aria-expanded="{{noteExpanded}}">
       <view class="button-content">
         <text>{{noteExpanded ? '收起备注' : note ? '编辑备注' : '添加备注（选填）'}}</text>

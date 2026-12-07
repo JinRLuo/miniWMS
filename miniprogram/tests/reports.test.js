@@ -89,3 +89,21 @@ test('dashboard keeps the selected unit and period when requests race or a repor
   assert.equal(home.data.reportError, '')
   assert.equal(home.data.report.active, false)
 })
+
+test('unified dashboardOutbound ranks mixed weight and count products together and formats converted weight', () => {
+  const { convertedWeightText } = require('../app/utils/model')
+  const report = warehouseReport(
+    [{ date: '2026-12-01', inbound: 14, outbound: 6 }],
+    [
+      { id: 1, name: '新疆红枣', unit: '斤', measureType: 'WEIGHT', quantity: 5, outbound: 2, dashboardQuantity: 5, dashboardOutbound: 2 },
+      { id: 2, name: '生抽', unit: '瓶', measureType: 'COUNT', unitWeight: 1, quantity: 10, outbound: 4, dashboardQuantity: 10, dashboardOutbound: 4 },
+    ],
+    7, '斤', 'GRAM',
+  )
+  assert.deepEqual(report.ranked.map(row => row.id), [2, 1])
+  assert.equal(report.ranked[0].outbound, '2 kg')
+  assert.equal(report.ranked[0].stock, '5 kg')
+  assert.equal(report.ranked[1].outbound, '1 kg')
+  assert.equal(convertedWeightText(10, { measureType: 'COUNT', unit: '瓶', unitWeight: 1 }, 'GRAM'), '合 5 kg')
+  assert.equal(convertedWeightText(5, { measureType: 'WEIGHT', unit: '斤', unitWeight: 1 }, 'GRAM'), '')
+})

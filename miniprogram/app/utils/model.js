@@ -2,24 +2,36 @@ const labels = { IN: '入库', OUT: '出库', TRANSFER_IN: '移库转入', TRANS
 const decimal = value => Math.round(Number(value) * 1000) / 1000
 const inputFactor = unit => unit === 'GRAM' ? 500 : unit === 'KILOGRAM' ? 0.5 : 1
 const inputWeight = (base, unit) => Number((Number(base) * inputFactor(unit)).toFixed(6))
-function weightParts(value, preference, unit = '斤') {
-  if (preference !== 'GRAM' || unit !== '斤') return { value: Number(value), unit: unit || '' }
+function isWeightItem(item) {
+  if (!item) return false
+  if (item.measureType) return item.measureType === 'WEIGHT'
+  return item.headCount != null || item.unit === '斤'
+}
+function weightParts(value, preference, unit = '斤', measureType = null) {
+  if (measureType === 'COUNT' || preference !== 'GRAM' || unit !== '斤') return { value: Number(value), unit: unit || '' }
   const grams = Number((Number(value) * 500).toFixed(6))
   return Math.abs(grams) >= 1000 ? { value: Number((grams / 1000).toFixed(6)), unit: 'kg' } : { value: grams, unit: 'g' }
 }
-const unitPriceText = (value, preference) => value == null ? '未设置' :
-  Number(value).toFixed(2) + (preference === 'GRAM' ? ' 元/500g' : ' 元/斤')
+function unitPriceText(value, preference, unit = '斤', measureType = null) {
+  if (value == null) return '未设置'
+  const weight = measureType ? measureType === 'WEIGHT' : unit === '斤'
+  return Number(value).toFixed(2) + (weight ? (preference === 'GRAM' ? ' 元/500g' : ' 元/斤') : ' 元/' + (unit || '件'))
+}
 const unitLabel = preference => preference === 'GRAM' ? '克/千克' : '斤'
-const weight = (value, preference, unit = '斤') => String(weightParts(value, preference, unit).value)
-function weightText(value, preference, unit = '斤') {
-  const parts = weightParts(value, preference, unit)
+const weight = (value, preference, unit = '斤', measureType = null) => String(weightParts(value, preference, unit, measureType).value)
+function weightText(value, preference, unit = '斤', measureType = null) {
+  const parts = weightParts(value, preference, unit, measureType)
   return parts.value + ' ' + parts.unit
 }
-function quantityInput(raw, preference, fish = true, inputUnit = preference) {
+function convertedWeightText(value, item, preference) {
+  if (!item || isWeightItem(item) || item.unitWeight == null) return ''
+  return '合 ' + weightText(decimal(Number(value) * Number(item.unitWeight)), preference, '斤', 'WEIGHT')
+}
+function quantityInput(raw, preference, isWeight = true, inputUnit = preference) {
   const value = String(raw).trim()
-  if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('请输入大于 0 的操作' + (fish ? '重量' : '数量'))
+  if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('请输入大于 0 的操作' + (isWeight ? '重量' : '数量'))
   const number = Number(value)
-  if (!fish) {
+  if (!isWeight) {
     if (!Number.isSafeInteger(number) || number <= 0 || number > 2147483647) throw new Error('操作数量必须为大于 0 的整数，且不能超过库存上限')
     return number
   }
@@ -80,18 +92,20 @@ function historyRange(today) {
 }
 function movement(row, preference, zone) {
   return Object.assign({}, row, { label: labels[row.type], time: dateTime(row.createdAt, zone),
-    amount: (row.afterQty > row.beforeQty ? '+' : '−') + weightText(row.quantity, preference, row.unit),
-    balance: weightText(row.beforeQty, preference, row.unit) + ' → ' + weightText(row.afterQty, preference, row.unit),
+    amount: (row.afterQty > row.beforeQty ? '+' : '−') + weightText(row.quantity, preference, row.unit, row.measureType),
+    balance: weightText(row.beforeQty, preference, row.unit, row.measureType) + ' → ' + weightText(row.afterQty, preference, row.unit, row.measureType),
     pieces: row.headCount == null ? '' : pieceText(row.pieceCount, '历史未记录个数'),
     pieceBalance: row.headCount == null ? '' : pieceText(row.beforePieces, '未记录') + ' → ' + pieceText(row.afterPieces, '未记录'),
     inbound: row.afterQty > row.beforeQty })
 }
 function slotView(slot, preference) {
   return Object.assign({}, slot, {
-    amount: weightText(slot.quantity, preference, slot.unit),
+    isWeight: isWeightItem(slot),
+    amount: weightText(slot.quantity, preference, slot.unit, slot.measureType),
+    convertedWeight: convertedWeightText(slot.quantity, slot, preference),
     label: slot.code + ' · ' + (slot.productName || '未绑定商品'),
     pieces: pieceText(slot.pieceCount),
-    unitPriceLabel: unitPriceText(slot.unitPrice, preference),
+    unitPriceLabel: unitPriceText(slot.unitPrice, preference, slot.unit, slot.measureType),
   })
 }
-module.exports = { unitPriceText, pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, historyRange, movement, slotView }
+module.exports = { isWeightItem, unitPriceText, pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, convertedWeightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, historyRange, movement, slotView }

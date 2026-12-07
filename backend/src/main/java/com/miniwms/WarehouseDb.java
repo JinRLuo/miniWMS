@@ -21,25 +21,36 @@ class WarehouseDb {
         this.jdbc = jdbc;
     }
 
-    record Slot(long id, long shelfId, String shelfCode, String code, int layerNo,
-                Long productId, String sku, String productName, String unit, String specification,
-                BigDecimal quantity, boolean active, boolean productActive, long warehouseId, int cellNo,
-                String variety, BigDecimal headCount, Integer pieceCount, BigDecimal unitPrice) {}
+    record Slot(long id, long shelfId, String shelfCode, Warehouses.StorageType storageType, String code, int layerNo,
+                Long productId, String sku, String productName, String unit, Warehouses.MeasureType measureType,
+                BigDecimal unitWeight, String specification, BigDecimal quantity, boolean active, boolean productActive,
+                long warehouseId, int cellNo, String variety, BigDecimal headCount, Integer pieceCount, BigDecimal unitPrice) {
+        boolean isWeight() { return measureType == Warehouses.MeasureType.WEIGHT; }
+        boolean tracksPieces() { return headCount != null; }
+    }
 
     static final String SLOT_VIEW = """
-        SELECT s.id, s.shelf_id, h.code AS shelf_code, s.code, s.layer_no, s.product_id,
-               p.sku, p.name AS product_name, p.unit, p.specification, i.quantity, CASE WHEN p.head_count IS NULL THEN NULL ELSE i.piece_count END AS piece_count,
+        SELECT s.id, s.shelf_id, h.code AS shelf_code, h.storage_type, s.code, s.layer_no, s.product_id,
+               p.sku, p.name AS product_name, p.unit, p.measure_type, p.unit_weight, p.specification, i.quantity,
+               CASE WHEN p.head_count IS NULL THEN NULL ELSE i.piece_count END AS piece_count,
                s.active, p.active AS product_active, h.warehouse_id, s.cell_no, p.variety, p.head_count, p.unit_price
         FROM shelf_slots s JOIN shelves h ON h.id=s.shelf_id JOIN inventory i ON i.slot_id=s.id
         LEFT JOIN products p ON p.id=s.product_id
         """;
 
-    static final RowMapper<Slot> SLOT = (r, n) -> new Slot(
-            r.getLong("id"), r.getLong("shelf_id"), r.getString("shelf_code"), r.getString("code"),
-            r.getInt("layer_no"), r.getObject("product_id", Long.class), r.getString("sku"),
-            r.getString("product_name"), r.getString("unit"), r.getString("specification"),
-            r.getBigDecimal("quantity"), r.getBoolean("active"), r.getBoolean("product_active"),
-            r.getLong("warehouse_id"), r.getInt("cell_no"), r.getString("variety"), Catalog.decimal(r.getBigDecimal("head_count")), r.getObject("piece_count", Integer.class), r.getBigDecimal("unit_price"));
+    static final RowMapper<Slot> SLOT = (r, n) -> {
+        String mt = r.getString("measure_type");
+        return new Slot(
+                r.getLong("id"), r.getLong("shelf_id"), r.getString("shelf_code"),
+                Warehouses.StorageType.valueOf(r.getString("storage_type")), r.getString("code"),
+                r.getInt("layer_no"), r.getObject("product_id", Long.class), r.getString("sku"),
+                r.getString("product_name"), r.getString("unit"),
+                mt == null ? null : Warehouses.MeasureType.valueOf(mt), Catalog.decimal(r.getBigDecimal("unit_weight")),
+                r.getString("specification"), r.getBigDecimal("quantity"), r.getBoolean("active"),
+                r.getBoolean("product_active"), r.getLong("warehouse_id"), r.getInt("cell_no"),
+                r.getString("variety"), Catalog.decimal(r.getBigDecimal("head_count")),
+                r.getObject("piece_count", Integer.class), r.getBigDecimal("unit_price"));
+    };
 
     Timestamp now() {
         return Timestamp.from(Instant.now(clock));
@@ -79,7 +90,7 @@ class WarehouseDb {
     }
 
     Slot resolve(UUID token) {
-        return one(SLOT_VIEW + " WHERE s.qr_token=? AND s.deleted=FALSE", SLOT, "货架二维码无效或格子已删除", token.toString());
+        return one(SLOT_VIEW + " WHERE s.qr_token=? AND s.deleted=FALSE", SLOT, "货架二维码无效或库位已删除", token.toString());
     }
 
     Slot byCode(String code, long warehouseId) {
@@ -99,8 +110,11 @@ class WarehouseDb {
     }
 
     void requireWarehouseAccess(long userId, long warehouseId) {
-        if (warehouseId == Warehouses.DEMO_ID || jdbc.queryForObject("SELECT COUNT(*) FROM user_warehouses WHERE user_id=? AND warehouse_id=?",
-                Integer.class, userId, warehouseId) == 0) throw new ApiError.WarehouseAccessDenied();
+        if (warehouseId == Warehouses.DEMO_ID || jdbc.queryForObject("""
+                SELECT COUNT(*) FROM user_warehouses uw
+                JOIN warehouses w ON w.id=uw.warehouse_id
+                WHERE uw.user_id=? AND uw.warehouse_id=? AND w.active=TRUE
+                """, Integer.class, userId, warehouseId) == 0) throw new ApiError.WarehouseAccessDenied();
     }
 
     void lockSlot(long id) {

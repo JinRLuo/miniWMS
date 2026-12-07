@@ -43,9 +43,9 @@ const appSource = read('App.vue').replace('</script>', `defineExpose({
   navigate, openLowStock, openHistory, action, switchWarehouse, locationChanged, refreshAfterStockSave,
 });\n</script>`)
 const appReplacements = {
-  './api': appApi, './weight': weight, './features': moduleUrl('export const showTransfers = false'), 'lucide-vue-next': lucide,
+  './api': appApi, './model': model, './weight': weight, './features': moduleUrl('export const showTransfers = false'), 'lucide-vue-next': lucide,
 }
-for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Settings', 'WeChatLogin', 'EmployeeName'])
+for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Warehouses', 'Settings', 'WeChatLogin', 'EmployeeName'])
   appReplacements['./components/' + name + '.vue'] = stub
 const { default: Workspace } = await import(moduleUrl(compileScript(parse(appSource).descriptor, { id: 'pc-app-test' }).content, appReplacements))
 Workspace.render = () => null

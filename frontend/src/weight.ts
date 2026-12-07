@@ -11,12 +11,21 @@ export function useWeight() {
   const preference = inject(weightUnitKey, ref<WeightUnit>('JIN'))
   const unitLabel = computed(() => preference.value === 'GRAM' ? '克/千克' : '斤')
   const priceUnit = computed(() => preference.value === 'GRAM' ? '元/500g' : '元/斤')
-  const unitPriceText = (value: number | null | undefined) => value == null ? '未设置' : priceFormat.format(value) + ' ' + priceUnit.value
-  const parts = (value: number, unit: string | null | undefined = '斤') => weightParts(value, preference.value, unit || '')
-  const displayUnit = (unit: string | null | undefined = '斤', value?: number) => value === undefined
-    ? unit === '斤' ? unitLabel.value : unit || '' : parts(value, unit).unit
-  const formatWeight = (value: number, unit: string | null | undefined = '斤') =>
-    new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 }).format(parts(value, unit).value)
-  const weightText = (value: number, unit: string | null | undefined = '斤') => formatWeight(value, unit) + ' ' + displayUnit(unit, value)
-  return { preference, unitLabel, displayUnit, formatWeight, weightText, priceUnit, unitPriceText }
+  const unitPriceLabel = (unit: string | null | undefined = '斤', measureType?: 'COUNT' | 'WEIGHT' | null) => {
+    const isWeight = measureType ? measureType === 'WEIGHT' : unit === '斤'
+    return isWeight ? priceUnit.value : '元/' + (unit || '件')
+  }
+  const unitPriceText = (value: number | null | undefined, unit: string | null | undefined = '斤', measureType?: 'COUNT' | 'WEIGHT' | null) =>
+    value == null ? '未设置' : priceFormat.format(value) + ' ' + unitPriceLabel(unit, measureType)
+  const parts = (value: number, unit: string | null | undefined = '斤', measureType?: 'COUNT' | 'WEIGHT' | null) =>
+    measureType === 'COUNT' ? { value, unit: unit || '' } : weightParts(value, preference.value, unit || '')
+  const displayUnit = (unit: string | null | undefined = '斤', value?: number, measureType?: 'COUNT' | 'WEIGHT' | null) => {
+    if (measureType === 'COUNT') return unit || ''
+    return value === undefined ? (unit === '斤' ? unitLabel.value : unit || '') : parts(value, unit, measureType).unit
+  }
+  const formatWeight = (value: number, unit: string | null | undefined = '斤', measureType?: 'COUNT' | 'WEIGHT' | null) =>
+    new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 }).format(parts(value, unit, measureType).value)
+  const weightText = (value: number, unit: string | null | undefined = '斤', measureType?: 'COUNT' | 'WEIGHT' | null) =>
+    formatWeight(value, unit, measureType) + ' ' + displayUnit(unit, value, measureType)
+  return { preference, unitLabel, displayUnit, formatWeight, weightText, priceUnit, unitPriceLabel, unitPriceText }
 }

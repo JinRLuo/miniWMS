@@ -1,4 +1,73 @@
-export interface Warehouse { id: number; name: string; type: 'GENERAL' | 'FISH_MAW' }
+export type StorageType = 'SHELF_LAYER' | 'GRID_RACK' | 'FLOOR_STACK' | 'PALLET'
+export type MeasureType = 'COUNT' | 'WEIGHT'
+export type DashboardUnit = 'WEIGHT' | 'COUNT'
+
+export interface Warehouse {
+  id: number
+  name: string
+  type: 'GENERAL' | 'FISH_MAW'
+  defaultStorageType?: StorageType
+  dashboardUnit?: DashboardUnit
+  active?: boolean
+}
+
+export const dashboardUnitLabel: Record<DashboardUnit, string> = {
+  WEIGHT: '重量',
+  COUNT: '件数',
+}
+
+export const dashboardUnitOptions: { value: DashboardUnit; label: string; description: string }[] = [
+  { value: 'WEIGHT', label: '按重量统一汇总（默认）', description: '工作台按重量汇总；按数量商品需填单件重量自动换算' },
+  { value: 'COUNT', label: '按件数统一汇总', description: '工作台直接按件数相加，不强制填单件重量' },
+]
+
+export function warehouseDashboardUnit(warehouse?: Pick<Warehouse, 'type' | 'dashboardUnit'> | null): DashboardUnit {
+  if (warehouse?.dashboardUnit) return warehouse.dashboardUnit
+  return warehouse?.type === 'FISH_MAW' ? 'WEIGHT' : 'COUNT'
+}
+
+export function convertedWeight(quantity: number, item?: { measureType?: MeasureType | null; unitWeight?: number | null } | null) {
+  if (!item || item.measureType === 'WEIGHT' || item.unitWeight == null) return null
+  return decimal(quantity * item.unitWeight)
+}
+
+export const storageTypeLabel: Record<StorageType, string> = {
+  FLOOR_STACK: '地堆位',
+  PALLET: '托盘位',
+  SHELF_LAYER: '隔板货架位',
+  GRID_RACK: '格口货架位',
+}
+
+export const storageSlotLabel: Record<StorageType, string> = {
+  FLOOR_STACK: '地堆位',
+  PALLET: '托盘位',
+  SHELF_LAYER: '货架层',
+  GRID_RACK: '格子',
+}
+
+export const storageTypeOptions: { value: StorageType; label: string; description: string }[] = [
+  { value: 'FLOOR_STACK', label: '地堆位', description: '平面按区域划分堆位，同规格集中堆放' },
+  { value: 'PALLET', label: '托盘位', description: '支持单层或多层托盘区，按层和位编号' },
+  { value: 'SHELF_LAYER', label: '隔板货架位', description: '多层货架，每层 1 个库位（如零食仓）' },
+  { value: 'GRID_RACK', label: '格口货架位', description: '多层货架，每层可配多个格子（如鱼胶仓）' },
+]
+
+export const commonCountUnits = ['瓶', '盒', '箱', '袋', '件', '包', '桶'] as const
+
+export function warehouseStorageType(warehouse?: Pick<Warehouse, 'type' | 'defaultStorageType'> | null): StorageType {
+  if (warehouse?.defaultStorageType) return warehouse.defaultStorageType
+  return warehouse?.type === 'FISH_MAW' ? 'GRID_RACK' : 'SHELF_LAYER'
+}
+
+export function warehouseSlotLabel(warehouse?: Pick<Warehouse, 'type' | 'defaultStorageType'> | null) {
+  return storageSlotLabel[warehouseStorageType(warehouse)]
+}
+
+export function isWeightItem(item?: { measureType?: MeasureType | null; unit?: string | null; headCount?: number | null } | null) {
+  if (!item) return false
+  if (item.measureType) return item.measureType === 'WEIGHT'
+  return item.headCount != null || item.unit === '斤'
+}
 
 export function historyRange(today: string) {
   const start = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 86400000)
@@ -28,6 +97,8 @@ export interface Product {
   category: string | null
   specification: string | null
   unit: string
+  measureType?: MeasureType
+  unitWeight?: number | null
   imageUrl: string | null
   warningLevel: number | null
   active: boolean
@@ -46,17 +117,21 @@ export interface Shelf {
   name: string
   layerCount: number
   warehouseId: number
+  storageType?: StorageType
 }
 export interface Slot {
   id: number
   shelfId: number
   shelfCode: string
+  storageType?: StorageType
   code: string
   layerNo: number
   productId: number | null
   sku: string | null
   productName: string | null
   unit: string | null
+  measureType?: MeasureType | null
+  unitWeight?: number | null
   specification: string | null
   quantity: number
   active: boolean
@@ -68,7 +143,7 @@ export interface Slot {
   headCount: number | null
   pieceCount: number | null
 }
-export type ProductChoice = Pick<Product, 'id' | 'sku' | 'name' | 'active' | 'variety' | 'headCount'> & { deleted?: boolean }
+export type ProductChoice = Pick<Product, 'id' | 'sku' | 'name' | 'active' | 'variety' | 'headCount' | 'measureType' | 'unit'> & { deleted?: boolean }
 export type SlotChoice = Pick<Slot, 'id' | 'code' | 'active'>
 export interface OperatorChoice { id: number; displayName: string; active: boolean; deleted: boolean }
 export interface StockWorkspace {
@@ -84,7 +159,7 @@ export interface Summary {
   occupiedSlots: number
   slots: number
   lowStock: number
-  units: { unit: string; quantity: number; inbound: number; outbound: number }[]
+  units: { unit: string; measureType?: MeasureType; quantity: number; inbound: number; outbound: number }[]
   zone: string
   today: string
 }
@@ -105,6 +180,7 @@ export interface Movement {
   operator: string
   note: string | null
   unit: string
+  measureType?: MeasureType
   headCount?: number | null
 }
 export interface Transfer {
@@ -120,6 +196,7 @@ export interface Transfer {
   operator: string
   note: string | null
   unit: string
+  measureType?: MeasureType
   headCount?: number | null
 }
 export interface Page<T> { rows: T[]; more: boolean }
@@ -132,9 +209,14 @@ export interface ProductStats {
   sku: string
   name: string
   unit: string
+  measureType?: MeasureType
+  unitWeight?: number | null
   inbound: number
   outbound: number
   quantity: number
+  dashboardInbound?: number
+  dashboardOutbound?: number
+  dashboardQuantity?: number
 }
 export interface StockResult {
   documentNo: string

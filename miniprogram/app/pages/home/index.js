@@ -28,7 +28,7 @@ Page({
     if (!app || version !== this._version) return
     if (app.operation) { wx.switchTab({ url: '/pages/operations/index' }); return }
     const admin = app.user.role === 'ADMIN'
-    this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
+    this._preference = (app.preferences && app.preferences.weightUnit) || 'JIN'
     this.setData({ admin, name: app.user.displayName || '' })
     try {
       const [context, history] = await Promise.all([
@@ -40,7 +40,7 @@ Page({
       const update = { today: context.today, recent, recentError: history.error || '', error: app.entryError || '', loading: false }
       app.entryError = ''
       if (!admin) { this.setData(update); return }
-      const fallback = { unit: this.data.fish ? '斤' : '', quantity: 0, inbound: 0, outbound: 0 }
+      const fallback = { unit: (this.data.fish || (app.warehouse && app.warehouse.dashboardUnit === 'WEIGHT')) ? '斤' : '件', quantity: 0, inbound: 0, outbound: 0 }
       const units = context.units.length ? context.units : [fallback]
       const previousUnit = this.data.units[this.data.unitIndex]
       const unitIndex = Math.max(0, units.findIndex(row => previousUnit && row.unit === previousUnit.unit))

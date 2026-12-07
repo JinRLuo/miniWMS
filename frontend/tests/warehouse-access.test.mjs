@@ -140,10 +140,10 @@ test('history requests and CSV exports send exactly one selected warehouse with 
 const weight = moduleUrl("export const weightUnitKey = Symbol('weight-unit')")
 const appApi = moduleUrl('export const api = (...args) => globalThis.warehouseAccessApi(...args); export class ApiError extends Error {}; export const errorMessage = error => error.message; export const setWarehouse = id => { globalThis.selectedWarehouse = id }')
 const replacements = {
-  './api': appApi, './weight': weight, './features': moduleUrl('export const showTransfers = false'),
+  './api': appApi, './model': moduleUrl(read('model.ts')), './weight': weight, './features': moduleUrl('export const showTransfers = false'),
   'lucide-vue-next': import.meta.resolve('lucide-vue-next'),
 }
-for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Settings', 'WeChatLogin', 'EmployeeName'])
+for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Warehouses', 'Settings', 'WeChatLogin', 'EmployeeName'])
   replacements['./components/' + name + '.vue'] = stub
 const { default: Workspace } = await import(moduleUrl(compileScript(appDescriptor, { id: 'workspace-access-test' }).content, replacements))
 Workspace.render = () => null
@@ -190,7 +190,7 @@ test('an administrator without warehouses can manage accounts and newly granted 
   assert.equal(component.page, 'users')
   assert.equal(component.warehouseAccessLoaded, true)
   assert.equal(component.workspaceReady, false)
-  assert.deepEqual(component.navigation.map(item => item.id), ['users', 'settings'])
+  assert.deepEqual(component.navigation.map(item => item.id), ['warehouses', 'users', 'settings'])
   assert.ok(!requests.includes('/stock/context'))
   granted = [{ id: 1, name: '零食仓库', type: 'GENERAL' }]
   await component.refreshApproval()

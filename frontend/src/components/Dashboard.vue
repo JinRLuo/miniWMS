@@ -2,7 +2,7 @@
 import { computed, onActivated, ref, watch } from 'vue'
 import { Archive, ArrowDownLeft, ArrowRight, ArrowUpRight, ArrowLeftRight, Boxes, ScanLine, TriangleAlert } from 'lucide-vue-next'
 import { api, errorMessage, params } from '../api'
-import { dateTime, decimal, typeLabel, type ProductStats, type Movement, type Page, type Summary, type Trend, type Warehouse } from '../model'
+import { dateTime, decimal, typeLabel, warehouseSlotLabel, type ProductStats, type Movement, type Page, type Summary, type Trend, type Warehouse } from '../model'
 import TrendChart from './TrendChart.vue'
 import AppSelect from './AppSelect.vue'
 import { useWeight } from '../weight'
@@ -25,7 +25,8 @@ watch(() => props.summary?.units, units => {
   if (!units?.some(row => row.unit === unit.value)) unit.value = units?.[0]?.unit || ''
 }, { immediate: true })
 const current = computed(() => props.summary?.units.find(row => row.unit === unit.value))
-const amount = (value: number) => weightText(value, unit.value).trim()
+const slotLabel = computed(() => warehouseSlotLabel(props.warehouse))
+const amount = (value: number) => weightText(value, unit.value, current.value?.measureType).trim()
 const metrics = computed(() => [
   { label: '当前总库存', value: amount(current.value?.quantity ?? 0), icon: Archive, color: 'green' },
   { label: '今日入库', value: amount(current.value?.inbound ?? 0), icon: ArrowDownLeft, color: 'green' },
@@ -57,8 +58,11 @@ async function loadReport() {
       api<ProductStats[]>('/reports/products' + params(range.value)),
     ])
     if (version !== reportVersion) return
-    const ranked = products.filter(row => row.unit === selected && row.outbound > 0)
-      .sort((a, b) => b.outbound - a.outbound || a.id - b.id).slice(0, 5)
+    const unified = products.some(row => row.dashboardOutbound !== undefined)
+    const ranked = products
+      .filter(row => unified ? (row.dashboardOutbound ?? 0) > 0 : row.unit === selected && row.outbound > 0)
+      .sort((a, b) => (unified ? (b.dashboardOutbound ?? 0) - (a.dashboardOutbound ?? 0) : b.outbound - a.outbound) || a.id - b.id)
+      .slice(0, 5)
     report.value = { trend, ranked }
   } catch (e) { if (version === reportVersion) error.value = errorMessage(e) }
 }
@@ -83,7 +87,7 @@ onActivated(async () => {
     <button v-if="summary" class="stock-alert" :class="{ warning: summary.lowStock }" @click="$emit('lowStock')">
       <TriangleAlert :size="16" />低库存 {{ summary.lowStock }} 种<ArrowRight :size="15" />
     </button>
-    <AppSelect v-if="summary && summary.units.length > 1" v-model="unit" class="unit-select" label="概览和报表计量单位" :options="summary.units.map(u => ({ value: u.unit, label: displayUnit(u.unit) }))" />
+    <AppSelect v-if="summary && summary.units.length > 1" v-model="unit" class="unit-select" label="概览和报表计量单位" :options="summary.units.map(u => ({ value: u.unit, label: displayUnit(u.unit, undefined, u.measureType) }))" />
     <div class="toolbar-end">
       <button v-for="item in quickActions.filter(item => (showTransfers && !restricted) || item.key !== 'TRANSFER')"
         :key="item.key" :class="item.key === 'IN' ? 'primary' : 'secondary'" @click="$emit('action', item.key)">
@@ -120,8 +124,8 @@ onActivated(async () => {
       <div v-if="report?.ranked.length" class="dashboard-rank">
         <div class="rank-header"><span>{{ warehouse.type === 'FISH_MAW' ? '规格' : '商品' }}</span><span>出库量</span><span>当前库存</span></div>
         <div v-for="row in report.ranked" :key="row.id" class="rank-row">
-          <span>{{ row.name }}</span><strong>{{ amount(row.outbound) }}</strong><span>{{ amount(row.quantity) }}</span>
-          <div class="rank-track" aria-hidden="true"><i :style="{ width: 100 * row.outbound / report.ranked[0].outbound + '%' }"></i></div>
+          <span>{{ row.name }}</span><strong>{{ amount(row.dashboardOutbound ?? row.outbound) }}</strong><span>{{ amount(row.dashboardQuantity ?? row.quantity) }}</span>
+          <div class="rank-track" aria-hidden="true"><i :style="{ width: 100 * (row.dashboardOutbound ?? row.outbound) / Math.max(1e-9, report.ranked[0].dashboardOutbound ?? report.ranked[0].outbound) + '%' }"></i></div>
         </div>
       </div>
       <p v-else class="empty">{{ error ? '报表读取失败' : report || !unit ? '这段时间没有出库记录' : '正在读取报表…' }}</p>
@@ -134,12 +138,12 @@ onActivated(async () => {
     </div>
     <div class="table-scroll">
       <table v-if="recent.length" role="table">
-        <thead role="rowgroup"><tr role="row"><th scope="col">操作</th><th scope="col">商品</th><th scope="col">{{ warehouse.type === 'FISH_MAW' ? '格子' : '货架层' }}</th><th scope="col">数量</th><th scope="col">操作人</th><th scope="col">时间</th></tr></thead>
+        <thead role="rowgroup"><tr role="row"><th scope="col">操作</th><th scope="col">商品</th><th scope="col">{{ slotLabel }}</th><th scope="col">数量</th><th scope="col">操作人</th><th scope="col">时间</th></tr></thead>
         <tbody role="rowgroup"><tr v-for="row in recent" :key="row.id" role="row">
           <td role="cell"><span :class="['badge', row.type.toLowerCase()]">{{ typeLabel[row.type] }}</span></td>
           <td role="cell" data-label="商品">{{ row.product }}<small>{{ row.sku }}</small></td>
-          <td role="cell" :data-label="warehouse.type === 'FISH_MAW' ? '格子' : '货架层'" class="code">{{ row.slot }}</td>
-          <td role="cell" data-label="数量">{{ row.afterQty > row.beforeQty ? '+' : '−' }}{{ weightText(row.quantity, row.unit) }}</td>
+          <td role="cell" :data-label="slotLabel" class="code">{{ row.slot }}</td>
+          <td role="cell" data-label="数量">{{ row.afterQty > row.beforeQty ? '+' : '−' }}{{ weightText(row.quantity, row.unit, row.measureType) }}</td>
           <td role="cell" data-label="操作人">{{ row.operator }}</td>
           <td role="cell" data-label="时间">{{ dateTime(row.createdAt, zone) }}</td>
         </tr></tbody>

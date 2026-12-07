@@ -69,9 +69,10 @@
                   <text wx:else>{{fish ? (item.unitPrice == null ? '单价未设置' : item.unitPriceLabel) : item.sku}}</text>
                   <text wx:if="{{fish && item.headCount}}" class="pieces">{{item.pieces}}</text>
                 </view>
-                <view wx:if="{{(tab === 'slot' && (fish ? item.unitPrice != null : item.sku)) || !item.active || item.low}}" class="inventory-meta extra">
-                  <text wx:if="{{tab === 'slot' && fish && item.unitPrice != null}}">{{item.unitPriceLabel}}</text>
-                  <text wx:elif="{{tab === 'slot' && !fish && item.sku}}">{{item.sku}}</text>
+                <view wx:if="{{(tab === 'slot' && (item.unitPrice != null || (!fish && item.sku))) || (!fish && tab === 'product' && item.unitPrice != null) || item.convertedWeight || !item.active || item.low}}" class="inventory-meta extra">
+                  <text wx:if="{{item.convertedWeight}}">{{item.convertedWeight}}</text>
+                  <text wx:if="{{item.unitPrice != null && (tab === 'slot' || !fish)}}">{{item.unitPriceLabel}}</text>
+                  <text wx:if="{{tab === 'slot' && !fish && item.sku}}">{{item.sku}}</text>
                   <text wx:if="{{!item.active}}" class="stock-status">停用</text>
                   <text wx:if="{{item.low}}" class="low-indicator">低库存</text>
                 </view>

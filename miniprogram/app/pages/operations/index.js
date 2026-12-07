@@ -1,6 +1,6 @@
 const { api, ApiError } = require('../../utils/api')
 const { guard, warehouseData, syncAccess, shareAppEntry } = require('../../utils/page')
-const { scanToken, pieceInput, pieceText, quantityInput, weightText, inputWeight, requestId, slotView, decimal } = require('../../utils/model')
+const { isWeightItem, scanToken, pieceInput, pieceText, quantityInput, weightText, inputWeight, requestId, slotView, decimal } = require('../../utils/model')
 const pendingStore = require('../../utils/pending')
 
 function quickChoices(options, mode) {
@@ -17,7 +17,7 @@ function matchingSlots(slots, value) {
 const blankForm = { quantity: '', pieceCount: '', note: '', noteExpanded: false, preview: '', previewPieces: '', validation: '', result: null }
 
 const initialData = () => ({ ...blankForm, loading: true, busy: false, locating: false, error: '', mode: 'IN', query: '',
-  unit: '斤', inputUnit: 'JIN', metric: false, slots: [], options: [], quick: [], selected: null, pending: null })
+  unit: '斤', inputUnit: 'JIN', metric: false, isWeight: false, slots: [], options: [], quick: [], selected: null, pending: null })
 
 Page({
   onShareAppMessage: shareAppEntry,
@@ -35,7 +35,7 @@ Page({
       const app = await guard(this, 'operations')
       if (!app || version !== this._version) return
       this._owner = app.user.id
-      const preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
+      const preference = (app.preferences && app.preferences.weightUnit) || 'JIN'
       const pending = pendingStore.read(this._owner)
       const entry = pending ? null : app.operation
       const locating = !!(entry && (entry.token || entry.slotId || entry.scan))
@@ -93,12 +93,13 @@ Page({
     return slots
   },
   setUnit(slot) {
+    const isWeight = this.data.fish || isWeightItem(slot)
     const inputUnit = this._preference === 'GRAM' ? this.data.inputUnit === 'KILOGRAM' ? 'KILOGRAM' : 'GRAM' : 'JIN'
-    this.setData({ inputUnit, metric: this.data.fish && this._preference === 'GRAM',
-      unit: this.data.fish ? inputUnit === 'KILOGRAM' ? 'kg' : inputUnit === 'GRAM' ? 'g' : '斤' : slot.unit || '件' })
+    this.setData({ isWeight, inputUnit, metric: isWeight && this._preference === 'GRAM',
+      unit: isWeight ? inputUnit === 'KILOGRAM' ? 'kg' : inputUnit === 'GRAM' ? 'g' : '斤' : slot.unit || '件' })
   },
   changeInputUnit(event) {
-    if (this.locked() || !this.data.fish || this._preference !== 'GRAM') return
+    if (this.locked() || !this.data.isWeight || this._preference !== 'GRAM') return
     const next = event.currentTarget.dataset.unit
     if (!['GRAM', 'KILOGRAM'].includes(next) || next === this.data.inputUnit) return
     let quantity = ''
@@ -147,7 +148,7 @@ Page({
       app.selectWarehouse(slot.warehouseId)
       syncAccess(this, app)
       this.setData({ ...warehouseData(app), mode, loading, locating })
-      this._preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
+      this._preference = (app.preferences && app.preferences.weightUnit) || 'JIN'
       await this.loadLocations()
     }
     this.select(slot)
@@ -187,7 +188,8 @@ Page({
     if (!selected.active) throw new Error('该库位已停用')
     if (!selected.productId) throw new Error('该库位尚未绑定商品，请在电脑端货架管理中绑定')
     if (mode === 'IN' && !selected.productActive) throw new Error('商品已停用，无法入库')
-    const value = quantityInput(quantity, this._preference, this.data.fish, this.data.inputUnit)
+    const isWeight = this.data.fish || isWeightItem(selected)
+    const value = quantityInput(quantity, this._preference, isWeight, this.data.inputUnit)
     if (mode === 'OUT' && value > selected.quantity) throw new Error('出库数量不能超过当前库存 ' + selected.amount)
     if (mode === 'IN' && selected.quantity + value > 2147483647) throw new Error('入库后库存超出允许范围')
     if (this.data.fish) {
@@ -205,7 +207,7 @@ Page({
     try {
       const value = this.validate()
       const after = decimal(this.data.selected.quantity + (this.data.mode === 'IN' ? value : -value))
-      this.setData({ preview: weightText(after, this._preference, this.data.selected.unit),
+      this.setData({ preview: weightText(after, this._preference, this.data.selected.unit, this.data.selected.measureType),
         previewPieces: this.data.fish ? pieceText(this.data.selected.pieceCount + (this.data.mode === 'IN' ? 1 : -1) * Number(this.data.pieceCount)) : '', validation: '' })
     } catch (error) { this.setData({ preview: '', previewPieces: '', validation: error.message }) }
   },
@@ -240,10 +242,10 @@ Page({
       pendingStore.clear(this._owner)
       const change = result.changes[0]
       const selected = Object.assign({}, pending.slot, { quantity: change.afterQty, pieceCount: change.afterPieces })
-      const preference = this.data.fish ? app.preferences.weightUnit : 'JIN'
+      const preference = (app.preferences && app.preferences.weightUnit) || 'JIN'
       const slots = this.data.slots.map(slot => slot.id === selected.id ? slotView(selected, preference) : slot)
       this.setData({ pending: null, result: { documentNo: result.documentNo,
-        amount: weightText(change.afterQty, preference, selected.unit), pieces: pieceText(change.afterPieces) },
+        amount: weightText(change.afterQty, preference, selected.unit, selected.measureType), pieces: pieceText(change.afterPieces) },
         selected: slotView(selected, preference), slots, options: slots, query: '',
         quantity: '', pieceCount: '', note: '', noteExpanded: false, preview: '', previewPieces: '', validation: '' })
     } catch (error) {
