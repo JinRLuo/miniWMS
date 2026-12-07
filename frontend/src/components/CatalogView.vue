@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Boxes, Download, Grid2X2, Info, List, Plus, Printer, QrCode, Search, X } from 'lucide-vue-next'
+import { Boxes, ChevronDown, ChevronUp, Download, Grid2X2, Info, List, Plus, Printer, QrCode, Search, X } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
 import FishShelfBoard from './FishShelfBoard.vue'
 import AppSelect from './AppSelect.vue'
@@ -9,7 +9,7 @@ import { useWeight } from '../weight'
 import { includes, pieceText, requestId, type Account, type Product, type Shelf, type Slot, type Warehouse } from '../model'
 
 const props = defineProps<{
-  page: string; products: Product[]; shelves: Shelf[]; slots: Slot[]; user: Account; mobile: boolean; warehouse: Warehouse
+  page: string; lowStockRequest?: number; products: Product[]; shelves: Shelf[]; slots: Slot[]; user: Account; mobile: boolean; warehouse: Warehouse
 }>()
 const emit = defineEmits<{ changed: []; history: [slot: string]; stock: [slotId: number, mode: 'IN' | 'OUT']; locked: [value: boolean] }>()
 const fish = computed(() => props.warehouse.type === 'FISH_MAW')
@@ -58,18 +58,50 @@ watch(() => shelfForm.value.layerCount, layers => {
 })
 const admin = computed(() => props.user.role === 'ADMIN' && !props.mobile)
 const isLow = (product: Product) => product.active && product.warningLevel !== null && product.quantity < product.warningLevel
-const filteredProducts = computed(() => props.products.filter(p =>
-  (!lowOnly.value || isLow(p)) && includes(search.value, p.sku, p.name, p.barcode, p.category, p.specification)))
+const specView = computed(() => fish.value && (props.page === 'products' || inventoryMode.value === 'product'))
+const variety = ref('')
+const varieties = computed(() => [...new Set(props.products.map(p => p.variety).filter((v): v is string => !!v))]
+  .sort((a, b) => a.localeCompare(b, 'zh-CN')))
+watch(varieties, names => { if (!names.includes(variety.value)) variety.value = '' })
+const sortColumns = { name: '规格名', headCount: '头数', quantity: '重量' } as const
+type SortField = keyof typeof sortColumns
+const sortField = ref<SortField>('name')
+const descending = ref(false)
+function sortBy(field: SortField) {
+  descending.value = field === sortField.value ? !descending.value : field === 'quantity'
+  sortField.value = field
+}
+watch(() => props.lowStockRequest, request => {
+  if (!request) return
+  inventoryMode.value = 'product'
+  lowOnly.value = true
+  search.value = variety.value = ''
+  expanded.value = null
+}, { immediate: true })
+const filteredProducts = computed(() => {
+  const rows = props.products.filter(p => (!lowOnly.value || isLow(p)) &&
+    (!specView.value || !variety.value || p.variety === variety.value) &&
+    includes(search.value, p.sku, p.name, p.barcode, p.category, p.specification, p.variety, String(p.headCount ?? '')))
+  if (!specView.value) return rows
+  const direction = descending.value ? -1 : 1
+  return rows.sort((a, b) => {
+    const headValue = (value: number | null) => value ?? Number.POSITIVE_INFINITY
+    const heads = a.headCount === b.headCount ? 0 : headValue(a.headCount) - headValue(b.headCount)
+    const name = (a.variety || a.name).localeCompare(b.variety || b.name, 'zh-CN') || heads
+    const primary = sortField.value === 'quantity' ? a.quantity - b.quantity : sortField.value === 'headCount' ? heads : name
+    return direction * primary || name || a.id - b.id
+  })
+})
 const shelfNames = computed(() => new Map(props.shelves.map(shelf => [shelf.id, shelf.name])))
 const filteredSlots = computed(() => props.slots.filter(s =>
-  (!shelfFilter.value || s.shelfId === shelfFilter.value) && includes(search.value, s.code, s.sku, s.productName, s.variety, shelfNames.value.get(s.shelfId) ?? '') &&
-  (props.page !== 'shelves' || !fish.value || slotState.value === 'ALL' ||
+  (!shelfFilter.value || s.shelfId === shelfFilter.value) && includes(search.value, s.code, s.sku, s.productName, s.variety, String(s.headCount ?? ''), shelfNames.value.get(s.shelfId) ?? '') &&
+  (slotState.value === 'ALL' ||
     (slotState.value === 'STOCKED' && s.active && s.quantity > 0) ||
     (slotState.value === 'BOUND' && s.active && s.productId !== null && s.quantity === 0) ||
     (slotState.value === 'EMPTY' && s.active && s.productId === null) ||
     (slotState.value === 'INACTIVE' && !s.active))))
 const visibleShelves = computed(() => props.shelves.filter(s => !shelfFilter.value || s.id === shelfFilter.value))
-watch(() => props.page, () => { search.value = ''; shelfFilter.value = ''; lowOnly.value = false; slotState.value = 'ALL'; expanded.value = null })
+watch(() => props.page, () => { search.value = variety.value = ''; shelfFilter.value = ''; lowOnly.value = false; slotState.value = 'ALL'; expanded.value = null })
 
 async function open(kind: typeof editor.value) {
   error.value = ''
@@ -203,15 +235,17 @@ async function save() {
 <template>
   <section :class="['panel', { 'shelf-management': page === 'shelves' && fish }]">
     <div class="toolbar">
-      <label class="searchbox"><Search :size="17" /><input v-model="search" :placeholder="fish ? '搜索货架、格子编号、品种或头数' : page === 'products' || (page === 'inventory' && inventoryMode === 'product') ? '搜索商品名、SKU 或条码' : '搜索货架编号、商品或 SKU'" aria-label="搜索"></label>
+      <label class="searchbox"><Search :size="17" /><input v-model="search" :placeholder="specView ? '搜索规格名、头数或 SKU' : fish ? '搜索货架、格子编号、品种或头数' : page === 'products' || (page === 'inventory' && inventoryMode === 'product') ? '搜索商品名、SKU 或条码' : '搜索货架编号、商品或 SKU'" aria-label="搜索"></label>
       <AppSelect v-if="page === 'shelves' || (page === 'inventory' && inventoryMode === 'slot')" v-model="shelfFilter" label="按货架筛选"
         :options="[{ value: '', label: '全部货架' }, ...shelves.map(s => ({ value: s.id, label: s.code + ' · ' + s.name }))]" />
-      <AppSelect v-if="page === 'shelves' && fish" v-model="slotState" label="按格子状态筛选"
-        :options="[{ value: 'ALL', label: '全部状态' }, { value: 'STOCKED', label: '有库存' }, { value: 'BOUND', label: '待入库' }, { value: 'EMPTY', label: '空格' }, { value: 'INACTIVE', label: '已停用' }]" />
+      <AppSelect v-if="specView" v-model="variety" label="按品种筛选"
+        :options="[{ value: '', label: '全部品种' }, ...varieties.map(name => ({ value: name, label: name }))]" />
+      <AppSelect v-if="(page === 'shelves' && fish) || (page === 'inventory' && inventoryMode === 'slot')" v-model="slotState" :label="'按' + slotLabel + '状态筛选'"
+        :options="[{ value: 'ALL', label: '全部状态' }, { value: 'STOCKED', label: '有库存' }, { value: 'BOUND', label: '待入库' }, { value: 'EMPTY', label: '未绑定' }, { value: 'INACTIVE', label: '已停用' }]" />
       <label v-if="page === 'inventory' && inventoryMode === 'product'" class="check"><input v-model="lowOnly" type="checkbox"> 仅低库存</label>
       <div class="toolbar-end">
         <div v-if="page === 'inventory'" class="tabs compact">
-          <button :class="{ selected: inventoryMode === 'product' }" @click="inventoryMode = 'product'">按商品</button>
+          <button :class="{ selected: inventoryMode === 'product' }" @click="inventoryMode = 'product'">{{ fish ? '按规格' : '按商品' }}</button>
           <button :class="{ selected: inventoryMode === 'slot' }" @click="inventoryMode = 'slot'">按{{ slotLabel }}</button>
         </div>
         <button v-if="page === 'products' && admin" class="primary" @click="editProduct()"><Plus :size="17" /> {{ fish ? '新增鱼胶规格' : '新增商品' }}</button>
@@ -229,17 +263,35 @@ async function save() {
       </div>
     </div>
     <div v-if="page === 'products' || (page === 'inventory' && inventoryMode === 'product')" class="table-scroll">
+      <div v-if="mobile && specView" class="mobile-spec-sort">
+        <button v-for="(label, field) in sortColumns" :key="field" class="sort-button" :aria-pressed="sortField === field" @click="sortBy(field)">
+          {{ label }}<component v-if="sortField === field" :is="descending ? ChevronDown : ChevronUp" :size="15" />
+        </button>
+      </div>
       <table v-if="filteredProducts.length" role="table">
-        <thead role="rowgroup"><tr role="row"><th scope="col">商品</th><th v-if="!fish" scope="col">条码</th><th scope="col">{{ fish ? '品种 / 头数' : '分类 / 规格' }}</th><th v-if="fish" scope="col">单价</th><th scope="col">总库存</th><th scope="col">预警值</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+        <thead role="rowgroup"><tr role="row">
+          <template v-if="specView">
+            <th v-for="(label, field) in sortColumns" :key="field" scope="col" class="sortable"
+              :aria-sort="sortField !== field ? 'none' : descending ? 'descending' : 'ascending'">
+              <button class="sort-button" :tabindex="mobile ? -1 : 0" @click="sortBy(field)"
+                :title="label + (sortField === field ? (descending ? '当前降序，点击升序' : '当前升序，点击降序') : '排序')">
+                {{ label }}<span class="sort-arrows" aria-hidden="true"><ChevronUp /><ChevronDown /></span>
+              </button>
+            </th>
+            <th scope="col">单价</th>
+          </template>
+          <template v-else><th scope="col">商品</th><th scope="col">条码</th><th scope="col">分类 / 规格</th><th scope="col">总库存</th></template>
+          <th scope="col">预警值</th><th scope="col">状态</th><th scope="col">操作</th>
+        </tr></thead>
         <tbody role="rowgroup">
           <template v-for="p in filteredProducts" :key="p.id">
             <tr role="row">
               <td role="cell"><div class="object-cell"><img v-if="p.imageUrl" :src="p.imageUrl" alt="" loading="lazy" referrerpolicy="no-referrer">
-                <span v-else class="product-icon"><Boxes :size="17" /></span><div>{{ p.name }}<small class="code">{{ p.sku }}</small></div></div></td>
+                <span v-else class="product-icon"><Boxes :size="17" /></span><div>{{ fish ? p.variety || p.name : p.name }}<small class="code">{{ p.sku }}</small></div></div></td>
               <td v-if="!fish" role="cell" data-label="条码">{{ p.barcode || '—' }}</td>
-              <td role="cell" data-label="分类 / 规格">{{ fish ? p.variety + ' / ' + p.headCount + '头' : [p.category, p.specification].filter(Boolean).join(' / ') || '—' }}</td>
+              <td role="cell" :data-label="fish ? '头数' : '分类 / 规格'">{{ fish ? (p.headCount == null ? '—' : p.headCount + '头') : [p.category, p.specification].filter(Boolean).join(' / ') || '—' }}</td>
+              <td role="cell" :data-label="fish ? '重量' : '总库存'"><strong>{{ weightText(p.quantity, p.unit) }}</strong><small v-if="fish">{{ pieceText(p.pieceCount) }}</small></td>
               <td v-if="fish" role="cell" data-label="单价">{{ unitPriceText(p.unitPrice) }}</td>
-              <td role="cell" data-label="总库存"><strong>{{ weightText(p.quantity, p.unit) }}</strong><small v-if="fish">{{ pieceText(p.pieceCount) }}</small></td>
               <td role="cell" data-label="预警值">{{ p.warningLevel === null ? '—' : weightText(p.warningLevel, p.unit) }}</td>
               <td role="cell" data-label="状态"><span :class="['badge', !p.active ? 'neutral' : isLow(p) ? 'out' : 'in']">{{ !p.active ? '已停用' : isLow(p) ? '低库存' : '启用' }}</span></td>
               <td role="cell"><div class="row-actions"><button class="text-button" :aria-expanded="expanded === p.id" @click="expanded = expanded === p.id ? null : p.id">库位分布</button>

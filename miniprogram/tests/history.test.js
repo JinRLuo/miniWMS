@@ -38,8 +38,8 @@ test('administrator history and dashboard default to all operators, including fi
   assert.ok(history.data.varieties.includes('他人品种'))
   assert.ok(history.data.slots.some(slot => slot.code === 'OTHER-01'))
   assert.equal(history.data.operators[0].label, '全部操作人')
-  assert.equal(history.data.form.from, '2026-11-23')
-  assert.equal(history.data.form.to, '2026-11-29')
+  assert.equal(history.data.form.from, '2026-11-21')
+  assert.equal(history.data.form.to, '2026-11-28')
   assert.match(history.data.operators[2].label, /#4.*已停用/)
   history.operator({ detail: { value: '2' } })
   await history.apply()
@@ -49,14 +49,14 @@ test('administrator history and dashboard default to all operators, including fi
   assert.equal(pages.at(-1).searchParams.get('operatorId'), '4')
   assert.ok(!pages.at(-1).searchParams.has('operator'))
   assert.equal(pages.at(-1).searchParams.get('page'), '2')
-  assert.ok(pages.every(url => url.searchParams.get('from') === '2026-11-23' && url.searchParams.get('to') === '2026-11-29'))
+  assert.ok(pages.every(url => url.searchParams.get('from') === '2026-11-21' && url.searchParams.get('to') === '2026-11-28'))
   await history.initialize()
   assert.equal(history.data.operatorIndex, 2)
   history.data.form.from = '2026-10-01'
   history.data.form.to = '2026-10-31'
   await history.reset()
-  assert.equal(history.data.form.from, '2026-11-23')
-  assert.equal(history.data.form.to, '2026-11-29')
+  assert.equal(history.data.form.from, '2026-11-21')
+  assert.equal(history.data.form.to, '2026-11-28')
   assert.equal(history.data.operatorIndex, 0)
   assert.equal(history.data.form.operatorId, '')
   assert.ok(!requests.at(-1).searchParams.has('operatorId'))
@@ -99,15 +99,17 @@ test('slot history survives refresh, while either general history entry queries 
   }
 })
 
-test('history rolls untouched defaults into the new week and preserves custom dates', async () => {
+test('history rolls untouched defaults into the new day and preserves custom dates', async () => {
   let today = '2026-11-29'
   const requests = workspace('ADMIN', () => today)
   const history = loadPage('pages/history/index')
   await history.initialize()
+  assert.equal(history.data.form.from, '2026-11-22')
+  assert.equal(history.data.form.to, '2026-11-29')
   today = '2026-11-30'
   await history.initialize()
-  assert.equal(history.data.form.from, '2026-11-30')
-  assert.equal(history.data.form.to, '2026-12-06')
+  assert.equal(history.data.form.from, '2026-11-23')
+  assert.equal(history.data.form.to, '2026-11-30')
   history.data.form.from = '2026-10-01'
   history.data.form.to = '2026-10-31'
   await history.initialize()
@@ -116,8 +118,8 @@ test('history rolls untouched defaults into the new week and preserves custom da
   assert.equal(requests.at(-1).searchParams.get('to'), '2026-10-31')
   history.data.form.from = history.data.form.to = ''
   await history.apply()
-  assert.equal(requests.at(-1).searchParams.get('from'), '2026-11-30')
-  assert.equal(requests.at(-1).searchParams.get('to'), '2026-12-06')
+  assert.equal(requests.at(-1).searchParams.get('from'), '2026-11-23')
+  assert.equal(requests.at(-1).searchParams.get('to'), '2026-11-30')
 })
 
 test('successful search and pagination reveal results while invalid dates keep the filters open', async () => {
@@ -132,7 +134,7 @@ test('successful search and pagination reveal results while invalid dates keep t
   assert.equal(history.data.expanded, true)
   assert.match(history.data.error, /开始日期不能晚于结束日期/)
   assert.deepEqual(scrolls, [])
-  assert.equal(history.data.appliedRange, '2026-11-23 至 2026-11-29')
+  assert.equal(history.data.appliedRange, '2026-11-21 至 2026-11-28')
 
   history.input({ currentTarget: { dataset: { field: 'to' } }, detail: { value: '2026-12-06' } })
   await history.search()

@@ -83,11 +83,11 @@
       </block>
     </view>
     <view class="row recent-heading">
-      <view><view class="section-title">最近操作</view><text class="muted">{{admin ? '本周 · 全部操作人' : '本周 · 仅本人'}}</text></view>
+      <view><view class="section-title">最近操作</view><text class="muted">{{admin ? '近 7 天 · 全部操作人' : '近 7 天 · 仅本人'}}</text></view>
       <button class="plain history-entry" bindtap="history">查看记录<image class="ui-icon" src="/assets/icons/arrow-right-active.png" mode="aspectFit" aria-hidden="true" /></button>
     </view>
     <view wx:if="{{recentError}}" class="error">{{recentError}}<button class="plain" bindtap="load">重新加载</button></view>
     <movement-list wx:elif="{{recent.length}}" rows="{{recent}}" />
-    <view wx:elif="{{!error}}" class="empty">本周还没有出入库记录</view>
+    <view wx:elif="{{!error}}" class="empty">近 7 天还没有出入库记录</view>
   </block>
 </view>

@@ -3,8 +3,6 @@ package com.miniwms;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.DayOfWeek;
-import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,11 +70,12 @@ class FishReportFilterTest {
     }
 
     @Test
-    void undatedHistoryTransfersAndCsvDefaultToWarehouseWeekWhileExplicitDatesStillWork() throws Exception {
+    void undatedHistoryTransfersAndCsvDefaultToLastSevenDaysThroughTodayWhileExplicitDatesStillWork() throws Exception {
         var zone = ZoneId.of("Asia/Shanghai");
-        var monday = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        long begin = monday.atStartOfDay(zone).toInstant().toEpochMilli();
-        long end = monday.plusWeeks(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        var today = LocalDate.now(zone);
+        var sevenDaysAgo = today.minusDays(7);
+        long begin = sevenDaysAgo.atStartOfDay(zone).toInstant().toEpochMilli();
+        long end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
         for (String type : List.of("IN","OUT","TRANSFER_OUT","TRANSFER_IN")) {
             long time = switch (type) {
                 case "IN" -> begin - 1;
@@ -100,7 +99,7 @@ class FishReportFilterTest {
         assertThat(csv.lines().count()).isEqualTo(3);
         assertThat(csv).doesNotContain("ADMIN-FILTER-IN");
         mvc.perform(get("/api/stock/movements").session(session).param("warehouseId","2").param("productId",product)
-                        .param("from",monday.minusDays(1).toString()).param("to",monday.minusDays(1).toString()))
+                        .param("from",sevenDaysAgo.minusDays(1).toString()).param("to",sevenDaysAgo.minusDays(1).toString()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(1))
                 .andExpect(jsonPath("$.rows[0].type").value("IN"));
         db.jdbc.update("UPDATE stock_transfers SET created_at=? WHERE product_id=?",end,first.product().id());

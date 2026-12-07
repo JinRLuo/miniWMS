@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Download, Search } from 'lucide-vue-next'
 import { api, errorMessage, params } from '../api'
 import FishSpecFilter from './FishSpecFilter.vue'
@@ -7,14 +7,14 @@ import AppSelect from './AppSelect.vue'
 import DateInput from './DateInput.vue'
 import { useWeight } from '../weight'
 import { showTransfers } from '../features'
-import { dateTime, pieceText, weekRange, typeLabel, type Movement, type Page, type ProductChoice, type SlotChoice, type OperatorChoice, type Transfer, type Warehouse } from '../model'
+import { dateTime, pieceText, historyRange, typeLabel, type Movement, type Page, type ProductChoice, type SlotChoice, type OperatorChoice, type Transfer, type Warehouse } from '../model'
 
-const props = defineProps<{ zone: string; today: string; mobile: boolean; ownOnly: boolean; initialSlot: string; products: ProductChoice[]; slots: SlotChoice[]; operators: OperatorChoice[]; warehouse: Warehouse }>()
+const props = defineProps<{ zone: string; today: string; mobile: boolean; ownOnly: boolean; initialSlot: string; historyRequest?: number; products: ProductChoice[]; slots: SlotChoice[]; operators: OperatorChoice[]; warehouse: Warehouse }>()
 const { weightText } = useWeight()
 const slotLabel = computed(() => props.warehouse.type === 'FISH_MAW' ? '格子' : '货架层')
 const tab = ref<'movements' | 'transfers'>('movements')
 const form = ref({
-  ...weekRange(props.today), variety: '', headCount: '' as number | '', productId: '' as number | '',
+  ...historyRange(props.today), variety: '', headCount: '' as number | '', productId: '' as number | '',
   slotId: props.slots.find(slot => slot.code === props.initialSlot)?.id ?? '' as number | '',
   type: '', operatorId: '' as number | '', document: '', sourceSlotId: '' as number | '', targetSlotId: '' as number | '',
 })
@@ -34,9 +34,9 @@ const slotOptions = computed(() => [{ value: '' as const, label: '全部' + slot
 const operatorOptions = computed(() => [{ value: '' as const, label: '全部操作人' },
   ...props.operators.map(user => ({ value: user.id, label: user.displayName + '（#' + user.id + (user.deleted ? '，已删除' : user.active ? '' : '，已停用') + '）' }))])
 
-async function load() {
+async function load(background = false) {
   const version = ++loadVersion
-  loading.value = true
+  loading.value = !background
   error.value = ''
   try {
     const query = params({ ...filters.value, page: page.value })
@@ -55,16 +55,26 @@ async function load() {
   finally { if (loadVersion === version) loading.value = false }
 }
 function apply() {
-  if (!form.value.from && !form.value.to) Object.assign(form.value, weekRange(props.today))
+  if (!form.value.from && !form.value.to) Object.assign(form.value, historyRange(props.today))
   applied.value = { ...form.value }; page.value = 1; void load()
 }
 function choose(value: typeof tab.value) { tab.value = value; apply() }
 function paginate(delta: number) { page.value += delta; void load() }
-watch(() => props.initialSlot, code => {
+watch([() => props.initialSlot, () => props.historyRequest], ([code]) => {
   form.value.slotId = props.slots.find(slot => slot.code === code)?.id ?? ''
   choose('movements')
 })
-onMounted(load)
+watch(() => props.today, (today, previous) => {
+  const old = historyRange(previous)
+  if (applied.value.from !== old.from || applied.value.to !== old.to) return
+  const next = historyRange(today)
+  if (form.value.from === old.from && form.value.to === old.to) Object.assign(form.value, next)
+  Object.assign(applied.value, next)
+  page.value = 1
+  void load()
+})
+onMounted(() => load())
+onActivated(() => { if (!loading.value) void load(true) })
 </script>
 
 <template>

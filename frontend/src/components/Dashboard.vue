@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { Archive, ArrowDownLeft, ArrowRight, ArrowUpRight, ArrowLeftRight, Boxes, MapPin, ScanLine, TriangleAlert } from 'lucide-vue-next'
-import { api, errorMessage } from '../api'
-import { dateTime, typeLabel, type Movement, type Page, type Summary, type Trend, type Warehouse } from '../model'
+import { computed, onActivated, ref, watch } from 'vue'
+import { Archive, ArrowDownLeft, ArrowRight, ArrowUpRight, ArrowLeftRight, Boxes, ScanLine, TriangleAlert } from 'lucide-vue-next'
+import { api, errorMessage, params } from '../api'
+import { dateTime, decimal, typeLabel, type ProductStats, type Movement, type Page, type Summary, type Trend, type Warehouse } from '../model'
 import TrendChart from './TrendChart.vue'
 import AppSelect from './AppSelect.vue'
 import { useWeight } from '../weight'
@@ -15,79 +15,122 @@ const quickActions = [
   { key: 'OUT', label: '商品出库', icon: ArrowUpRight },
   { key: 'TRANSFER', label: '库位移库', icon: ArrowLeftRight },
 ] as const
-defineEmits<{ navigate: [page: string]; action: [type: 'IN' | 'OUT' | 'TRANSFER'] }>()
-const trend = ref<Trend[]>([])
+defineEmits<{ navigate: [page: string]; lowStock: []; action: [type: 'IN' | 'OUT' | 'TRANSFER'] }>()
 const recent = ref<Movement[]>([])
+const recentError = ref('')
 const error = ref('')
-const unit = ref(props.summary?.units[0]?.unit || (props.warehouse.type === 'FISH_MAW' ? '斤' : '件'))
-const unitText = (field: 'quantity' | 'inbound' | 'outbound') => props.summary?.units.map(u => weightText(u[field], u.unit)).join(' / ') || '0'
+const days = ref(7)
+const unit = ref('')
+watch(() => props.summary?.units, units => {
+  if (!units?.some(row => row.unit === unit.value)) unit.value = units?.[0]?.unit || ''
+}, { immediate: true })
+const current = computed(() => props.summary?.units.find(row => row.unit === unit.value))
+const amount = (value: number) => weightText(value, unit.value).trim()
 const metrics = computed(() => [
-  { label: '当前总库存', value: unitText('quantity'), icon: Archive, color: 'green' },
-  { label: '启用商品', value: String(props.summary?.products ?? 0), icon: Boxes, color: 'blue' },
-  { label: '今日入库', value: unitText('inbound'), icon: ArrowDownLeft, color: 'green' },
-  { label: '今日出库', value: unitText('outbound'), icon: ArrowUpRight, color: 'sand' },
+  { label: '当前总库存', value: amount(current.value?.quantity ?? 0), icon: Archive, color: 'green' },
+  { label: '今日入库', value: amount(current.value?.inbound ?? 0), icon: ArrowDownLeft, color: 'green' },
+  { label: '今日出库', value: amount(current.value?.outbound ?? 0), icon: ArrowUpRight, color: 'sand' },
+  { label: props.warehouse.type === 'FISH_MAW' ? '启用规格' : '启用商品', value: String(props.summary?.products ?? 0), icon: Boxes, color: 'blue' },
 ])
-onMounted(async () => {
-  try {
-    if (props.restricted) {
-      recent.value = (await api<Page<Movement>>('/stock/movements?mine=true')).rows.slice(0, 6)
-      return
-    }
-    const [series, history] = await Promise.all([
-      api<Trend[]>('/reports/trend?unit=' + encodeURIComponent(unit.value)), api<Page<Movement>>('/stock/movements'),
-    ])
-    trend.value = series
-    recent.value = history.rows.slice(0, 6)
-  } catch (e) { error.value = errorMessage(e) }
+const range = computed(() => {
+  const start = new Date(props.today + 'T00:00:00Z')
+  start.setUTCDate(start.getUTCDate() - days.value + 1)
+  return { from: start.toISOString().slice(0, 10), to: props.today }
 })
-watch(unit, async value => {
-  if (props.restricted) return
-  try { trend.value = await api<Trend[]>('/reports/trend?unit=' + encodeURIComponent(value)) }
-  catch (e) { error.value = errorMessage(e) }
+const report = ref<{ trend: Trend[]; ranked: ProductStats[] }>()
+const totals = computed(() => {
+  const rows = report.value?.trend || []
+  const inbound = decimal(rows.reduce((sum, row) => sum + row.inbound, 0))
+  const outbound = decimal(rows.reduce((sum, row) => sum + row.outbound, 0))
+  const net = decimal(inbound - outbound)
+  return [['入库合计', amount(inbound)], ['出库合计', amount(outbound)], ['净入库', (net > 0 ? '+' : '') + amount(net)]]
+})
+let reportVersion = 0
+async function loadReport() {
+  const version = ++reportVersion
+  if (props.restricted || !unit.value) return
+  const selected = unit.value
+  error.value = ''
+  try {
+    const [trend, products] = await Promise.all([
+      api<Trend[]>('/reports/trend' + params({ ...range.value, unit: selected })),
+      api<ProductStats[]>('/reports/products' + params(range.value)),
+    ])
+    if (version !== reportVersion) return
+    const ranked = products.filter(row => row.unit === selected && row.outbound > 0)
+      .sort((a, b) => b.outbound - a.outbound || a.id - b.id).slice(0, 5)
+    report.value = { trend, ranked }
+  } catch (e) { if (version === reportVersion) error.value = errorMessage(e) }
+}
+watch([unit, range], () => { report.value = undefined; void loadReport() })
+let recentVersion = 0
+onActivated(async () => {
+  void loadReport()
+  const version = ++recentVersion
+  recentError.value = ''
+  try {
+    const history = await api<Page<Movement>>('/stock/movements' + (props.restricted ? '?mine=true' : ''))
+    if (version === recentVersion) recent.value = history.rows.slice(0, 6)
+  } catch (e) { if (version === recentVersion) recentError.value = errorMessage(e) }
 })
 </script>
 
 <template>
-  <section class="hero">
-    <div>
-      <p class="hero-meta"><MapPin :size="15" /> {{ today }}</p>
-      <h2>{{ restricted ? '仓库工作台' : '今日仓储概览' }}</h2>
-      <button class="hero-button" @click="$emit('action', 'IN')">
-        <component :is="mobile ? ScanLine : ArrowDownLeft" :size="18" />
-        {{ mobile ? '开始扫码' : '办理入库' }} <ArrowRight :size="16" />
+  <section class="panel dashboard-actions">
+    <div><h2>{{ restricted ? '仓库操作' : '今日仓储概览' }}</h2>
+      <p>{{ today }}<template v-if="summary"> · 已用库位 {{ summary.occupiedSlots }} / {{ summary.slots }}</template></p>
+    </div>
+    <button v-if="summary" class="stock-alert" :class="{ warning: summary.lowStock }" @click="$emit('lowStock')">
+      <TriangleAlert :size="16" />低库存 {{ summary.lowStock }} 种<ArrowRight :size="15" />
+    </button>
+    <AppSelect v-if="summary && summary.units.length > 1" v-model="unit" class="unit-select" label="概览和报表计量单位" :options="summary.units.map(u => ({ value: u.unit, label: displayUnit(u.unit) }))" />
+    <div class="toolbar-end">
+      <button v-for="item in quickActions.filter(item => (showTransfers && !restricted) || item.key !== 'TRANSFER')"
+        :key="item.key" :class="item.key === 'IN' ? 'primary' : 'secondary'" @click="$emit('action', item.key)">
+        <component :is="mobile && item.key === 'IN' ? ScanLine : item.icon" :size="17" />{{ mobile && item.key === 'IN' ? '扫码入库' : item.label }}
       </button>
     </div>
-    <div class="hero-graphic" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
   </section>
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
   <div v-if="!restricted && summary" class="metrics">
     <article v-for="metric in metrics" :key="metric.label" class="panel metric">
       <span :class="['metric-icon', metric.color]"><component :is="metric.icon" :size="19" /></span>
       <span>{{ metric.label }}</span><strong>{{ metric.value }}</strong>
     </article>
   </div>
-  <div :class="{ 'dashboard-grid': !restricted }">
-    <section v-if="!restricted && summary" class="panel">
-      <div class="panel-head">
-        <div><h2>出入库趋势</h2><p>最近 7 天 · {{ displayUnit(unit) }} · 按仓库时区</p></div>
-        <AppSelect v-if="summary.units.length > 1" v-model="unit" class="unit-select" label="趋势计量单位" :options="summary.units.map(u => ({ value: u.unit, label: displayUnit(u.unit) }))" /><div class="legend"><span>入库</span><span>出库</span></div>
+  <div v-if="!restricted && summary" class="dashboard-grid">
+    <section class="panel">
+      <div class="panel-head report-heading">
+        <div><h2>出入库趋势</h2><p>{{ range.from }} 至 {{ range.to }} · 按仓库时区</p></div>
+        <div class="tabs compact" aria-label="报表周期">
+          <button v-for="n in [7, 30]" :key="n" :class="{ selected: days === n }" :aria-pressed="days === n" @click="days = n">近 {{ n }} 天</button>
+        </div>
       </div>
-      <TrendChart :data="trend" :unit="unit" />
+      <p v-if="error" class="error panel-message" role="alert">{{ error }} <button class="text-button" @click="loadReport">重试</button></p>
+      <template v-if="report">
+        <div class="flow-totals"><div v-for="[label, value] in totals" :key="label"><small>{{ label }}</small><strong>{{ value }}</strong></div></div>
+        <div class="legend dashboard-legend"><span>入库</span><span>出库</span></div>
+        <TrendChart :data="report.trend" :unit="unit" />
+      </template>
+      <p v-else-if="!error" class="empty">{{ unit ? '正在读取报表…' : '暂无库存数据' }}</p>
     </section>
     <section class="panel">
-      <div class="panel-head"><div><h2>快速操作</h2></div></div>
-      <div class="quick-list">
-        <button v-for="item in quickActions.filter(item => (showTransfers && !restricted) || item.key !== 'TRANSFER')"
-          :key="item.key" @click="$emit('action', item.key)">
-          <span class="metric-icon green"><component :is="item.icon" :size="18" /></span>{{ item.label }}<ArrowRight :size="17" />
-        </button>
+      <div class="panel-head"><div><h2>出库前五</h2><p>近 {{ days }} 天 · {{ displayUnit(unit) }}</p></div>
+        <button v-if="!mobile" class="text-button" @click="$emit('navigate', 'reports')">完整报表 <ArrowRight :size="15" /></button>
       </div>
-      <button v-if="!restricted && summary?.lowStock" class="warning-link" @click="$emit('navigate', 'inventory')"><TriangleAlert :size="17" /> {{ summary.lowStock }} 个商品低于预警值</button>
+      <div v-if="report?.ranked.length" class="dashboard-rank">
+        <div class="rank-header"><span>{{ warehouse.type === 'FISH_MAW' ? '规格' : '商品' }}</span><span>出库量</span><span>当前库存</span></div>
+        <div v-for="row in report.ranked" :key="row.id" class="rank-row">
+          <span>{{ row.name }}</span><strong>{{ amount(row.outbound) }}</strong><span>{{ amount(row.quantity) }}</span>
+          <div class="rank-track" aria-hidden="true"><i :style="{ width: 100 * row.outbound / report.ranked[0].outbound + '%' }"></i></div>
+        </div>
+      </div>
+      <p v-else class="empty">{{ error ? '报表读取失败' : report || !unit ? '这段时间没有出库记录' : '正在读取报表…' }}</p>
     </section>
   </div>
+  <p v-if="recentError" class="error" role="alert">{{ recentError }}</p>
   <section class="panel">
     <div class="panel-head">
-      <div><h2>{{ restricted ? '我的最近操作' : '最近操作' }}</h2><p>{{ restricted ? '本周本人操作的出入库记录。' : '本周所有人的最近出入库操作。' }}</p></div><button class="text-button" @click="$emit('navigate', 'history')">查看记录 <ArrowRight :size="16" /></button>
+      <div><h2>{{ restricted ? '我的最近操作' : '最近操作' }}</h2><p>{{ restricted ? '近 7 天本人操作的出入库记录。' : '近 7 天所有人的最近出入库操作。' }}</p></div><button class="text-button" @click="$emit('navigate', 'history')">查看记录 <ArrowRight :size="16" /></button>
     </div>
     <div class="table-scroll">
       <table v-if="recent.length" role="table">
@@ -95,13 +138,13 @@ watch(unit, async value => {
         <tbody role="rowgroup"><tr v-for="row in recent" :key="row.id" role="row">
           <td role="cell"><span :class="['badge', row.type.toLowerCase()]">{{ typeLabel[row.type] }}</span></td>
           <td role="cell" data-label="商品">{{ row.product }}<small>{{ row.sku }}</small></td>
-          <td role="cell" data-label="货架层" class="code">{{ row.slot }}</td>
+          <td role="cell" :data-label="warehouse.type === 'FISH_MAW' ? '格子' : '货架层'" class="code">{{ row.slot }}</td>
           <td role="cell" data-label="数量">{{ row.afterQty > row.beforeQty ? '+' : '−' }}{{ weightText(row.quantity, row.unit) }}</td>
           <td role="cell" data-label="操作人">{{ row.operator }}</td>
           <td role="cell" data-label="时间">{{ dateTime(row.createdAt, zone) }}</td>
         </tr></tbody>
       </table>
-      <p v-else class="empty">本周暂无库存操作。</p>
+      <p v-else class="empty">近 7 天暂无库存操作。</p>
     </div>
   </section>
 </template>

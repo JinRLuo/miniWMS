@@ -7,13 +7,11 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @RestController
@@ -56,8 +54,8 @@ class WarehouseApi {
     Accounts.View me(@AuthenticationPrincipal Accounts.Principal user) { return user.view(); }
 
     @GetMapping("/auth/wechat/demo-warehouse")
-    DemoWarehouse demoWarehouse(@SessionAttribute(name=Security.LOGIN_CHANNEL, required=false) String channel) {
-        if (!Security.MINI_PROGRAM.equals(channel)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "请在小程序查看演示仓库");
+    DemoWarehouse demoWarehouse() {
+        // Both authenticated clients may read this fixed sample, regardless of requested warehouse.
         long id = Warehouses.DEMO_ID;
         return new DemoWarehouse(warehouses.get(id), catalog.products(id), catalog.shelves(id), db.slots(id));
     }

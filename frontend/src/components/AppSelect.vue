@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string | number | null">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type CSSProperties } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, useId, watch, type CSSProperties } from 'vue'
 import { Check, ChevronDown, Search } from 'lucide-vue-next'
 
 defineOptions({ inheritAttrs: false })
@@ -160,6 +160,7 @@ onMounted(() => {
   window.visualViewport?.addEventListener('resize', place)
   window.visualViewport?.addEventListener('scroll', place)
 })
+onDeactivated(() => close())
 onBeforeUnmount(() => {
   close()
   observer?.disconnect()

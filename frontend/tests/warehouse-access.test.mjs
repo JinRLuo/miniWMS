@@ -143,7 +143,7 @@ const replacements = {
   './api': appApi, './weight': weight, './features': moduleUrl('export const showTransfers = false'),
   'lucide-vue-next': import.meta.resolve('lucide-vue-next'),
 }
-for (const name of ['Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Settings', 'WeChatLogin', 'EmployeeName'])
+for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Settings', 'WeChatLogin', 'EmployeeName'])
   replacements['./components/' + name + '.vue'] = stub
 const { default: Workspace } = await import(moduleUrl(compileScript(appDescriptor, { id: 'workspace-access-test' }).content, replacements))
 Workspace.render = () => null

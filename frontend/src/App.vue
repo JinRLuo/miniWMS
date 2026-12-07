@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { Archive, ArrowDownUp, BarChart3, Boxes, ChevronRight, ClipboardList, LayoutDashboard, LogOut, ScanLine, Settings as SettingsIcon, Warehouse, Users as UserIcon } from 'lucide-vue-next'
 import { api, ApiError, errorMessage, setWarehouse } from './api'
 import type { Account, Product, ProductChoice, Shelf, Slot, SlotChoice, OperatorChoice, StockWorkspace, Summary, Warehouse as WarehouseInfo } from './model'
+import DemoWarehouse from './components/DemoWarehouse.vue'
 import Dashboard from './components/Dashboard.vue'
 import StockForm from './components/StockForm.vue'
 import CatalogView from './components/CatalogView.vue'
@@ -12,6 +13,7 @@ import Users from './components/Users.vue'
 import Settings from './components/Settings.vue'
 import WeChatLogin from './components/WeChatLogin.vue'
 import EmployeeName from './components/EmployeeName.vue'
+import AppSelect from './components/AppSelect.vue'
 import { weightUnitKey, type Preferences } from './weight'
 import { showTransfers } from './features'
 
@@ -19,6 +21,11 @@ const warehouses = ref<WarehouseInfo[]>([])
 const warehouseAccessLoaded = ref(false)
 const warehouseId = ref(2)
 const warehouse = computed(() => warehouses.value.find(w => w.id === warehouseId.value) ?? { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' as const })
+const warehouseOptions = computed(() => warehouses.value.map(w => ({
+  value: w.id,
+  label: w.name,
+  description: w.type === 'FISH_MAW' ? '按格子 · ' + (preferences.value.weightUnit === 'GRAM' ? '克/千克' : '斤') : '按货架层',
+})))
 const fish = computed(() => warehouse.value.type === 'FISH_MAW')
 
 const navItems = [
@@ -40,6 +47,11 @@ const preset = ref<'IN' | 'OUT' | 'TRANSFER'>('IN')
 const operationKey = ref(0)
 const initialSlotId = ref<number | null>(null)
 const historySlot = ref('')
+const historyRequest = ref(0)
+const lowStockRequest = ref(0)
+const scrollPositions = new Map<string, number>()
+const checkingStock = ref(false)
+let navigationVersion = 0
 const user = ref<Account>()
 const preferences = ref<Preferences>({ weightUnit: 'JIN' })
 provide(weightUnitKey, computed(() => fish.value ? preferences.value.weightUnit : 'JIN'))
@@ -95,14 +107,79 @@ function url(next: string) {
   const base = mobile.value ? '/m' : '/admin'
   return (next === 'dashboard' ? base : base + '/' + next) + '?warehouse=' + warehouseId.value
 }
+function openLowStock() {
+  lowStockRequest.value++
+  scrollPositions.delete('inventory')
+  navigate('inventory')
+}
+async function refreshDestination() {
+  if (!workspaceReady.value || !['dashboard', 'inventory', 'operations', 'history'].includes(page.value)) return
+  const version = ++navigationVersion
+  const revision = loadVersion
+  const destination = page.value
+  checkingStock.value = destination === 'operations'
+  try {
+    const account = await api<Account>('/auth/me')
+    if (version !== navigationVersion || !user.value) return
+    const revokedWarehouse = Array.isArray(account.warehouseIds) && !account.warehouseIds.includes(warehouseId.value)
+    if (account.id !== user.value.id || account.role !== user.value.role || !account.approved || !account.employeeNameSet || revokedWarehouse) {
+      clearWorkspace()
+      user.value = account
+      warehouses.value = []
+      warehouseAccessLoaded.value = false
+      readLocation()
+      await prepareWarehouse()
+      return
+    }
+    user.value = account
+    if (stockNeedsRefresh.value) {
+      await refresh()
+      return
+    }
+    if (revision !== loadVersion) return
+    // Fetch only the data needed by the active destination instead of reloading the entire workspace.
+    if (destination === 'dashboard' && isAdmin.value) {
+      const next = await api<Summary>('/reports/summary')
+      if (version !== navigationVersion || revision !== loadVersion) return
+      summary.value = next
+      workspaceInfo.value = { today: next.today, zone: next.zone }
+    } else if (destination === 'operations' && isAdmin.value) {
+      const [nextProducts, nextSlots] = await Promise.all([api<Product[]>('/products'), api<Slot[]>('/slots')])
+      if (version !== navigationVersion || revision !== loadVersion) return
+      products.value = nextProducts
+      slots.value = nextSlots
+    } else if (destination === 'inventory' && isAdmin.value) {
+      const [nextProducts, nextShelves, nextSlots] = await Promise.all([
+        api<Product[]>('/products'), api<Shelf[]>('/shelves'), api<Slot[]>('/slots'),
+      ])
+      if (version !== navigationVersion || revision !== loadVersion) return
+      products.value = nextProducts
+      shelves.value = nextShelves
+      slots.value = nextSlots
+    } else {
+      const context = await api<StockWorkspace>('/stock/context')
+      if (version !== navigationVersion || revision !== loadVersion) return
+      if (!isAdmin.value) slots.value = context.locations
+      updateContext(context)
+    }
+    dataError.value = ''
+  } catch (e) { if (version === navigationVersion) dataError.value = errorMessage(e) }
+  finally { if (version === navigationVersion) checkingStock.value = false }
+}
+function restoreScroll() {
+  const top = scrollPositions.get(page.value) ?? 0
+  void nextTick(() => window.scrollTo(0, top))
+}
 function navigate(next: string) {
   if (!(mobile.value ? mobileNavigation.value : navigation.value).some(item => item.id === next)) return
   if (page.value === next && !token.value) return
+  scrollPositions.set(page.value, window.scrollY)
   if (next !== 'history') historySlot.value = ''
   if (next === 'operations') { preset.value = 'IN'; initialSlotId.value = null }
   history.pushState({}, '', url(next))
   readLocation()
-  window.scrollTo(0, 0)
+  restoreScroll()
+  void refreshDestination()
 }
 async function switchWarehouse(id: number) {
   if (id === warehouseId.value || !warehouses.value.some(w => w.id === id)) return
@@ -111,13 +188,9 @@ async function switchWarehouse(id: number) {
   localStorage.setItem('wms:warehouse', String(id))
   setWarehouse(id)
   token.value = null
-  initialSlotId.value = null
-  historySlot.value = ''
   history.pushState({}, '', url('dashboard'))
   page.value = 'dashboard'
-  summary.value = undefined
-  workspaceReady.value = false
-  products.value = []; shelves.value = []; slots.value = []
+  clearWorkspace()
   await refresh()
 }
 async function prepareWarehouse() {
@@ -162,9 +235,23 @@ async function prepareWarehouse() {
   if (qrError) dataError.value = qrError
 }
 async function locationChanged() {
+  const previousWarehouse = warehouseId.value
+  const previousPage = page.value
+  scrollPositions.set(page.value, window.scrollY)
   readLocation()
-  summary.value = undefined
-  workspaceReady.value = false
+  if (stockLocked.value && previousWarehouse !== warehouseId.value) {
+    warehouseId.value = previousWarehouse
+    history.replaceState({}, '', url(previousPage))
+    readLocation()
+    dataError.value = '请先确认当前出入库结果，再切换仓库。'
+    return
+  }
+  if (previousWarehouse === warehouseId.value && workspaceReady.value && !token.value) {
+    restoreScroll()
+    await refreshDestination()
+    return
+  }
+  clearWorkspace()
   try { await prepareWarehouse() } catch (e) { dataError.value = errorMessage(e) }
 }
 async function retryData() {
@@ -178,34 +265,41 @@ async function retryData() {
 }
 function action(mode: typeof preset.value) {
   if (mode === 'TRANSFER' && !showTransfers) return
+  if (stockLocked.value) { navigate('operations'); return }
+  scrollPositions.delete('operations')
   initialSlotId.value = null
   navigate('operations')
   preset.value = mode
   operationKey.value++
 }
 function openStock(slotId: number, mode: 'IN' | 'OUT') {
+  if (stockLocked.value) { navigate('operations'); return }
   action(mode)
   initialSlotId.value = slotId
 }
 function openHistory(slot: string) {
+  scrollPositions.delete('history')
   historySlot.value = slot
+  historyRequest.value++
   navigate('history')
 }
 function expired() {
   if (!user.value) return
-  loadVersion++
+  clearWorkspace()
   user.value = undefined
   warehouses.value = []; warehouseAccessLoaded.value = false
   preferences.value = { weightUnit: 'JIN' }
-  summary.value = undefined
-  workspaceReady.value = false
-  historyProducts.value = []; historySlots.value = []; historyOperators.value = []
-  products.value = []
-  shelves.value = []
-  slots.value = []
   error.value = '登录已过期，请重新登录。'
 }
 function clearWorkspace() {
+  navigationVersion++
+  checkingStock.value = false
+  stockNeedsRefresh.value = false
+  scrollPositions.clear()
+  lowStockRequest.value = 0
+  historySlot.value = ''
+  historyRequest.value = 0
+  initialSlotId.value = null
   loadVersion++
   workspaceReady.value = false
   summary.value = undefined
@@ -222,12 +316,8 @@ async function warehouseForbidden() {
   finally { recoveringAccess = false }
 }
 function accountPending() {
-  loadVersion++
   if (user.value) user.value.approved = false
-  workspaceReady.value = false
-  summary.value = undefined
-  products.value = []; shelves.value = []; slots.value = []
-  historyProducts.value = []; historySlots.value = []; historyOperators.value = []
+  clearWorkspace()
 }
 async function wechatSignedIn(account: Account) {
   user.value = account
@@ -246,6 +336,12 @@ async function refreshAfterStockSave() {
   dataError.value = ''
   await refresh()
 }
+function updateContext(context: StockWorkspace) {
+  workspaceInfo.value = { zone: context.zone, today: context.today }
+  historyProducts.value = context.historyProducts
+  historySlots.value = context.historySlots
+  historyOperators.value = context.historyOperators || []
+}
 async function refresh() {
   if (!user.value) return
   const version = ++loadVersion
@@ -257,18 +353,14 @@ async function refresh() {
       ])
       if (loadVersion !== version) return
       summary.value = nextSummary
-      workspaceInfo.value = { zone: nextSummary.zone, today: nextSummary.today }
       products.value = nextProducts; shelves.value = nextShelves; slots.value = nextSlots
-      historyProducts.value = context.historyProducts; historySlots.value = context.historySlots
-      historyOperators.value = context.historyOperators || []
+      updateContext(context)
     } else {
       const context = await api<StockWorkspace>('/stock/context')
       if (loadVersion !== version) return
       summary.value = undefined
-      workspaceInfo.value = { zone: context.zone, today: context.today }
       products.value = []; shelves.value = []; slots.value = context.locations
-      historyProducts.value = context.historyProducts; historySlots.value = context.historySlots
-      historyOperators.value = context.historyOperators || []
+      updateContext(context)
     }
     workspaceReady.value = true
     stockNeedsRefresh.value = false
@@ -277,8 +369,7 @@ async function refresh() {
 }
 function employeeNameRequired() {
   if (user.value) user.value.employeeNameSet = false
-  loadVersion++
-  workspaceReady.value = false
+  clearWorkspace()
 }
 async function employeeNameSaved(account: Account) {
   user.value = account
@@ -349,22 +440,26 @@ onBeforeUnmount(() => {
       <button class="text-button" :disabled="busy" @click="logout">退出当前账号</button>
     </div>
   </main>
-  <main v-else-if="user.approved === false || (warehouseAccessLoaded && !warehouses.length && !['users', 'settings'].includes(page))" class="splash">
-    <span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>
-    <h1>等待仓库授权</h1><p>当前账号没有可访问的仓库。请将账号编号 #{{ user.id }} 告知管理员，在「账号管理」勾选可访问仓库后刷新。</p>
+  <main v-else-if="user.approved === false || (warehouseAccessLoaded && !warehouses.length && !['users', 'settings'].includes(page))" class="page demo-page">
+    <div class="panel dashboard-actions">
+      <div><h2>正式仓库授权</h2><p>将账号编号 #{{ user.id }} 告知管理员。获得授权后，刷新即可进入正式仓库。</p></div>
+      <div class="toolbar-end">
+        <button class="primary" :disabled="busy" @click="refreshApproval">{{ busy ? '刷新中…' : '刷新授权状态' }}</button>
+        <a v-if="isAdmin && user.approved" class="text-button" href="/admin/users">管理账号授权</a>
+        <button class="text-button" @click="logout">退出当前账号</button>
+      </div>
+    </div>
     <p v-if="dataError" class="error" role="alert">{{ dataError }}</p>
-    <button class="primary" :disabled="busy" @click="refreshApproval">{{ busy ? '刷新中…' : '刷新授权状态' }}</button>
-    <a v-if="isAdmin && user.approved" class="text-button" href="/admin/users">管理账号授权</a>
-    <button class="text-button" @click="logout">退出当前账号</button>
+    <DemoWarehouse />
   </main>
   <div v-else :class="['app-shell', { 'mobile-shell': mobile }]">
     <aside v-if="!mobile" class="sidebar">
       <a class="brand" href="/admin" @click.prevent="navigate('dashboard')"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>
         <span><strong>小满仓库助手</strong><small>多仓库存管理</small></span></a>
-      <div v-if="warehouses.length > 1" class="warehouse-switch" aria-label="切换仓库">
-        <button v-for="w in warehouses" :key="w.id" :disabled="stockLocked" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">
-          <Warehouse :size="18" /><span>{{ w.name }}<small>{{ w.type === 'FISH_MAW' ? '按格子 · ' + (preferences.weightUnit === 'GRAM' ? '克/千克' : '斤') : '按货架层' }}</small></span>
-        </button>
+      <div v-if="warehouses.length > 1" class="warehouse-switch">
+        <span class="warehouse-switch-label"><Warehouse :size="14" aria-hidden="true" />当前仓库</span>
+        <AppSelect :model-value="warehouseId" label="切换仓库" :disabled="stockLocked"
+          :options="warehouseOptions" @update:model-value="id => switchWarehouse(id)" />
       </div>
       <nav class="side-nav" aria-label="主导航">
         <a v-for="item in navigation" :key="item.id" :href="url(item.id)" :class="{ active: page === item.id }"
@@ -381,9 +476,10 @@ onBeforeUnmount(() => {
           <button class="icon-button" title="退出登录" aria-label="退出登录" @click="logout"><LogOut :size="19" /></button>
         </div>
       </header>
-      <main class="page" :key="warehouseId">
+      <main class="page" :key="[user.id, user.role, warehouseId].join(':')">
         <div v-if="mobile && warehouses.length > 1" class="mobile-warehouse-switch">
-          <button v-for="w in warehouses" :key="w.id" :disabled="stockLocked" :class="{ selected: warehouseId === w.id }" @click="switchWarehouse(w.id)">{{ w.name }}</button>
+          <AppSelect :model-value="warehouseId" label="切换仓库" :disabled="stockLocked"
+            :options="warehouseOptions" @update:model-value="id => switchWarehouse(id)" />
         </div>
         <h1>{{ title }}</h1>
         <p v-if="dataError && stockNeedsRefresh && workspaceReady && page === 'operations'" class="error" role="alert">
@@ -393,15 +489,26 @@ onBeforeUnmount(() => {
         <Users v-if="page === 'users' && isAdmin" :current-user-id="user.id" @changed="refreshApproval" />
         <Settings v-else-if="page === 'settings'" :preferences="preferences" :account="user" @saved="preferences = $event" @account-saved="user = $event" />
         <p v-else-if="!workspaceReady && !dataError" class="empty" role="status">正在读取仓库数据…</p>
-        <template v-else-if="workspaceReady">
-          <Dashboard v-if="page === 'dashboard'" :summary="summary" :restricted="!isAdmin" :today="workspaceInfo.today" :zone="workspaceInfo.zone" :mobile="mobile" :warehouse="warehouse" @navigate="navigate" @action="action" />
-          <StockForm v-else-if="page === 'operations'" :key="operationKey" :slots="slots" :products="products" :warehouse="warehouse"
-            :mobile="mobile" :initial-slot-id="initialSlotId" :initial-mode="preset" :token="token" :stock-needs-refresh="stockNeedsRefresh"
-            @saved="refreshAfterStockSave" @reload="refresh" @locked="stockLocked = $event" />
-          <CatalogView v-else-if="isAdmin && ['products', 'shelves', 'inventory'].includes(page)" :page="page" :products="products" :shelves="shelves"
+        <template v-if="workspaceReady">
+          <KeepAlive>
+            <Dashboard v-if="page === 'dashboard'" :summary="summary" :restricted="!isAdmin" :today="workspaceInfo.today" :zone="workspaceInfo.zone" :mobile="mobile" :warehouse="warehouse" @navigate="navigate" @low-stock="openLowStock" @action="action" />
+          </KeepAlive>
+          <KeepAlive :max="1">
+            <StockForm v-if="page === 'operations'" :key="operationKey" :slots="slots" :products="products" :warehouse="warehouse"
+              :mobile="mobile" :initial-slot-id="initialSlotId" :initial-mode="preset" :token="token" :stock-needs-refresh="stockNeedsRefresh" :checking-stock="checkingStock || !!dataError"
+              @saved="refreshAfterStockSave" @reload="refresh" @locked="stockLocked = $event" />
+          </KeepAlive>
+          <KeepAlive>
+            <CatalogView v-if="isAdmin && page === 'inventory'" page="inventory" :low-stock-request="lowStockRequest"
+              :products="products" :shelves="shelves" :slots="slots" :warehouse="warehouse" :user="user" :mobile="mobile"
+              @changed="refresh" @locked="stockLocked = $event" @history="openHistory" @stock="openStock" />
+          </KeepAlive>
+          <CatalogView v-if="isAdmin && ['products', 'shelves'].includes(page)" :page="page" :products="products" :shelves="shelves"
             :slots="slots" :warehouse="warehouse" :user="user" :mobile="mobile" @changed="refresh" @locked="stockLocked = $event" @history="openHistory" @stock="openStock" />
-          <History v-else-if="page === 'history'" :warehouse="warehouse" :zone="workspaceInfo.zone" :today="workspaceInfo.today" :mobile="mobile" :own-only="!isAdmin" :initial-slot="historySlot" :products="historyProducts" :slots="historySlots" :operators="historyOperators" />
-          <Reports v-else-if="isAdmin && page === 'reports' && summary" :catalog="historyProducts" :slots="slots" :warehouse="warehouse" :today="summary.today" :units="summary.units.map(u => u.unit)" />
+          <KeepAlive>
+            <History v-if="page === 'history'" :warehouse="warehouse" :zone="workspaceInfo.zone" :today="workspaceInfo.today" :mobile="mobile" :own-only="!isAdmin" :initial-slot="historySlot" :history-request="historyRequest" :products="historyProducts" :slots="historySlots" :operators="historyOperators" />
+          </KeepAlive>
+          <Reports v-if="isAdmin && page === 'reports' && summary" :catalog="historyProducts" :slots="slots" :warehouse="warehouse" :today="summary.today" :units="summary.units.map(u => u.unit)" />
         </template>
       </main>
       <nav v-if="mobile" class="mobile-nav" :style="{ '--mobile-nav-count': mobileNavigation.length }" aria-label="手机主导航">

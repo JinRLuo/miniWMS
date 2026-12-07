@@ -1,10 +1,8 @@
 export interface Warehouse { id: number; name: string; type: 'GENERAL' | 'FISH_MAW' }
 
-export function weekRange(today: string) {
-  const monday = new Date(today + 'T00:00:00Z')
-  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7)
-  const sunday = new Date(monday.getTime() + 6 * 86400000)
-  return { from: monday.toISOString().slice(0, 10), to: sunday.toISOString().slice(0, 10) }
+export function historyRange(today: string) {
+  const start = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 86400000)
+  return { from: start.toISOString().slice(0, 10), to: today }
 }
 
 export type Role = 'ADMIN' | 'OPERATOR'

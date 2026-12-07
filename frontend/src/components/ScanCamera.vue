@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onDeactivated, ref } from 'vue'
 import { Camera, X } from 'lucide-vue-next'
 import { BrowserQRCodeReader, type IScannerControls } from '@zxing/browser'
 
@@ -45,6 +45,7 @@ async function start() {
     error.value = '无法打开摄像头，请检查浏览器权限，或手动输入库位编号。'
   }
 }
+onDeactivated(() => stop())
 onBeforeUnmount(stop)
 </script>
 

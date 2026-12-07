@@ -57,6 +57,9 @@ class WarehouseAccessTest {
         var session = session(operator.username());
         mvc.perform(get("/api/warehouses").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
         mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.warehouseIds").isEmpty());
+        mvc.perform(get("/api/auth/wechat/demo-warehouse").session(session).param("warehouseId", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.warehouse.id").value(Warehouses.DEMO_ID))
+                .andExpect(jsonPath("$.products.length()").value(6));
         for (String path : List.of("/api/stock/context", "/api/stock/movements", "/api/stock/transfers", "/api/stock/movements.csv"))
             for (String id : List.of("1", "2"))
                 mvc.perform(get(path).session(session).param("warehouseId", id)).andExpect(status().isForbidden())

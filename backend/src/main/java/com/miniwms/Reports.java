@@ -226,8 +226,8 @@ class Reports {
         fishFilters(sql, args, f.variety(), f.headCount());
         LocalDate from = f.from(), to = f.to();
         if (from == null && to == null) {
-            from = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-            to = from.plusDays(6);
+            to = LocalDate.now(zone);
+            from = to.minusDays(7);
         }
         if (from != null) add(sql, args, alias + ".created_at>=?", start(from));
         if (to != null) add(sql, args, alias + ".created_at<?", start(to.plusDays(1)));

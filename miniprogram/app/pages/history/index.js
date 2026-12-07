@@ -1,7 +1,7 @@
 const { api, query } = require('../../utils/api')
 const { guard, shareAppEntry } = require('../../utils/page')
-const { movement, weekRange } = require('../../utils/model')
-const empty = today => Object.assign({ from: '', to: '', variety: '', headCount: '', productId: '', slotId: '', type: '', operatorId: '', document: '' }, today ? weekRange(today) : {})
+const { movement, historyRange } = require('../../utils/model')
+const empty = today => Object.assign({ from: '', to: '', variety: '', headCount: '', productId: '', slotId: '', type: '', operatorId: '', document: '' }, today ? historyRange(today) : {})
 const initialData = () => ({ loading: true, error: '', admin: false, rows: [], form: empty(), varieties: ['全部品种'], heads: ['全部头数'],
   slots: [{ id: '', code: '全部库位' }], products: [{ id: '', label: '全部商品' }], productIndex: 0, operators: [{ id: '', label: '全部操作人' }],
   types: [{ value: '', label: '全部操作' }, { value: 'IN', label: '入库' }, { value: 'OUT', label: '出库' }],
@@ -41,7 +41,7 @@ Page({
       if (this.data.fish) form.productId = ''
       else { form.variety = ''; form.headCount = '' }
       this._today = context.today
-      const defaults = weekRange(context.today)
+      const defaults = historyRange(context.today)
       if ((!form.from && !form.to) || (this._defaultRange && form.from === this._defaultRange.from && form.to === this._defaultRange.to)) {
         Object.assign(form, defaults)
       }
@@ -93,7 +93,7 @@ Page({
   },
   search() { if (!this.data.loading) return this.apply(true) },
   async apply(revealResults = false, refresh = false) {
-    if (!this.data.form.from && !this.data.form.to && this._today) this.setData({ form: Object.assign({}, this.data.form, weekRange(this._today)) })
+    if (!this.data.form.from && !this.data.form.to && this._today) this.setData({ form: Object.assign({}, this.data.form, historyRange(this._today)) })
     if (this.data.form.from && this.data.form.to && this.data.form.from > this.data.form.to) {
       this.setData({ error: '开始日期不能晚于结束日期', loading: false }); return
     }

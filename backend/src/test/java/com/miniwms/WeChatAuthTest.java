@@ -58,10 +58,16 @@ class WeChatAuthTest {
                 .andExpect(jsonPath("$.slots.length()").value(8));
         mvc.perform(post(demoPath).session(session).with(csrf())).andExpect(status().isForbidden());
         long userId = json.readTree(result.getResponse().getContentAsByteArray()).get("id").asLong();
-        accounts.saveProfile(userId, new Accounts.Profile("演示验收员工"));
         session.setAttribute(Security.LOGIN_CHANNEL, Security.WEB);
         mvc.perform(get(demoPath).session(session)).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("请在小程序查看演示仓库"));
+                .andExpect(jsonPath("$.code").value("EMPLOYEE_NAME_REQUIRED"));
+        accounts.saveProfile(userId, new Accounts.Profile("演示验收员工"));
+        mvc.perform(get(demoPath).session(session).param("warehouseId", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.warehouse.id").value(Warehouses.DEMO_ID))
+                .andExpect(jsonPath("$.products.length()").value(6));
+        mvc.perform(post(demoPath).session(session).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/stock/context").session(session).param("warehouseId", "2"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCOUNT_PENDING"));
         session.setAttribute(Security.LOGIN_CHANNEL, Security.MINI_PROGRAM);
         for (String path : List.of("/api/warehouses", "/api/stock/context", "/api/stock/movements", "/api/stock/movements.csv",
                 "/api/stock/transfers", "/api/slots/by-code/YJ01-01-01", "/api/slots/resolve/" + UUID.randomUUID(),

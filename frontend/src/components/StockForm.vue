@@ -11,7 +11,7 @@ import { showTransfers } from '../features'
 const ScanCamera = defineAsyncComponent(() => import('./ScanCamera.vue'))
 const props = defineProps<{
   slots: Slot[]; products: Product[]; mobile: boolean; initialMode: 'IN' | 'OUT' | 'TRANSFER'; token: string | null; warehouse: Warehouse; initialSlotId?: number | null
-  stockNeedsRefresh?: boolean
+  stockNeedsRefresh?: boolean; checkingStock?: boolean
 }>()
 const emit = defineEmits<{ saved: []; reload: []; locked: [value: boolean] }>()
 const mode = ref(props.initialMode === 'TRANSFER' && !showTransfers ? 'IN' : props.initialMode)
@@ -123,7 +123,28 @@ async function scan(value: string, destination: boolean) {
   } catch (e) { error.value = errorMessage(e) }
 }
 
-watch(() => props.slots, () => { resolved.value = undefined })
+watch(() => props.slots, (next, prev) => {
+  const previous = resolved.value?.id === source.value ? resolved.value : prev?.find(row => row.id === source.value)
+  const previousTarget = resolved.value?.id === target.value ? resolved.value : prev?.find(row => row.id === target.value)
+  resolved.value = undefined
+  if (pending.value || busy.value) return
+  if (previous) {
+    const slot = next.find(row => row.id === previous.id)
+    if (!slot || slot.productId !== previous.productId || slot.unit !== previous.unit) {
+      source.value = target.value = quantity.value = pieceCount.value = note.value = ''
+      result.value = undefined
+      error.value = '原库位或绑定商品已变更，请重新选择。'
+      return
+    }
+  }
+  if (isTransfer.value && previousTarget) {
+    const nextTarget = next.find(row => row.id === previousTarget.id)
+    if (!nextTarget || nextTarget.productId !== previousTarget.productId || nextTarget.unit !== previousTarget.unit) {
+      target.value = ''
+      error.value = '目标库位或绑定商品已变更，请重新选择。'
+    }
+  }
+})
 watch(() => props.token, async token => {
   if (!token) return
   initialLoading.value = true
@@ -132,7 +153,7 @@ watch(() => props.token, async token => {
 }, { immediate: true })
 
 async function submit() {
-  if (busy.value || pending.value || !canSubmit.value || !from.value) return
+  if (busy.value || props.checkingStock || pending.value || !canSubmit.value || !from.value) return
   result.value = undefined
   error.value = ''
   const path = '/stock/' + mode.value.toLowerCase()
@@ -228,7 +249,7 @@ async function send() {
         </div>
         <p v-if="error || validation" class="error" role="alert">{{ error || validation }}</p>
         <button v-if="pending" type="button" class="primary" :disabled="busy" @click="send">{{ busy ? '正在提交…' : '重试并确认结果' }}</button>
-        <button v-else class="primary" :disabled="!canSubmit || busy || initialLoading">
+        <button v-else class="primary" :disabled="!canSubmit || checkingStock || busy || initialLoading">
           {{ busy ? '正在提交…' : '确认' + ({ IN: '入库', OUT: '出库', TRANSFER: '移库' }[mode]) }}
         </button>
       </form>

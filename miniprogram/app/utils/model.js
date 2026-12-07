@@ -73,12 +73,10 @@ function dateTime(value, zone = 'Asia/Shanghai') {
       pad(date.getUTCHours()) + ':' + pad(date.getUTCMinutes()) + '（上海）'
   }
 }
-function weekRange(today) {
+function historyRange(today) {
   // Use the server's warehouse date, independent of the phone's timezone.
-  const monday = new Date(today + 'T00:00:00Z')
-  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7)
-  const sunday = new Date(monday.getTime() + 6 * 86400000)
-  return { from: monday.toISOString().slice(0, 10), to: sunday.toISOString().slice(0, 10) }
+  const start = new Date(Date.parse(today + 'T00:00:00Z') - 7 * 86400000)
+  return { from: start.toISOString().slice(0, 10), to: today }
 }
 function movement(row, preference, zone) {
   return Object.assign({}, row, { label: labels[row.type], time: dateTime(row.createdAt, zone),
@@ -96,4 +94,4 @@ function slotView(slot, preference) {
     unitPriceLabel: unitPriceText(slot.unitPrice, preference),
   })
 }
-module.exports = { unitPriceText, pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, weekRange, movement, slotView }
+module.exports = { unitPriceText, pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, historyRange, movement, slotView }
