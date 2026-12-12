@@ -460,7 +460,10 @@ async function save() {
           <div v-if="hasProductHistory" id="specification-edit-notice" class="specification-lock-notice" role="note">
             <Info :size="18" aria-hidden="true" />
             <div v-if="fish"><strong>品种、头数和单价均可修改</strong><p>修改品种或头数会同步更新商品名称及历史记录的规格显示和筛选，不改变库存重量、实际个数及出入库数量。</p></div>
-            <div v-else><strong>计量方式和单位已锁定</strong><p>该商品已有库存流水，计量方式与计量单位不可更改；名称、规格、单价和预警值仍可调整。</p></div>
+            <div v-else>
+              <strong>计量方式已锁定</strong>
+              <p>该商品已有库存流水。<template v-if="!productIsWeight">修改计量单位后，库存和历史流水会显示新单位，数量保持原值。</template></p>
+            </div>
           </div>
           <div v-if="!fish" class="field">
             <span>计量方式</span>
@@ -478,8 +481,8 @@ async function save() {
             <label v-if="!fish" class="field">规格描述（选填）<input v-model.trim="productForm.specification" maxlength="100" placeholder="如 500g/盒、一级大枣"></label>
             <div v-if="!fish && !productIsWeight" class="field">
               <label for="product-unit">计量单位</label>
-              <input id="product-unit" v-model.trim="productForm.unit" :disabled="hasProductHistory" required maxlength="16" placeholder="如 瓶、盒、箱">
-              <div v-if="!hasProductHistory" class="unit-chips">
+              <input id="product-unit" v-model.trim="productForm.unit" :aria-describedby="hasProductHistory ? 'specification-edit-notice' : undefined" required maxlength="16" placeholder="如 瓶、盒、箱">
+              <div class="unit-chips">
                 <button v-for="u in commonCountUnits" :key="u" type="button" :class="['unit-chip', { selected: productForm.unit === u }]" @click="productForm.unit = u">{{ u }}</button>
               </div>
             </div>

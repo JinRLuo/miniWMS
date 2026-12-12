@@ -142,11 +142,25 @@ class CustomWarehouseTest {
                 new Stock.Adjust(UUID.randomUUID(), layerSlot1, sauceBottle.id(), new BigDecimal("1.5"), null, null), dryId))
                 .hasMessageContaining("整数");
 
-        // Once movements exist, measureType is locked
+        // Once movements exist, a count unit can be renamed without changing stock or the measure type.
+        mvc.perform(put("/api/products/" + sauceBottle.id()).session(session).with(csrf())
+                .param("warehouseId", Long.toString(dryId))
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(new Catalog.ProductForm(
+                        sauceBottle.sku(), sauceBottle.name(), null, sauceBottle.category(), sauceBottle.specification(), "份",
+                        null, sauceBottle.warningLevel(), true, null, dryId, null, null, sauceBottle.unitPrice(),
+                        Warehouses.MeasureType.COUNT, sauceBottle.unitWeight()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unit").value("份"))
+                .andExpect(jsonPath("$.measureType").value("COUNT"))
+                .andExpect(jsonPath("$.quantity").value(24))
+                .andExpect(jsonPath("$.specificationLocked").value(true));
+        assertThat(db.slot(layerSlot1).unit()).isEqualTo("份");
+        assertThat(db.slot(layerSlot1).quantity()).isEqualByComparingTo("24");
+
         assertThatThrownBy(() -> catalog.saveProduct(bulkDate.id(), new Catalog.ProductForm(
                 bulkDate.sku(), bulkDate.name(), null, "半成品", "一级大枣", "盒", null, new BigDecimal("2"),
                 true, null, dryId, null, null, new BigDecimal("28.50"), Warehouses.MeasureType.COUNT, BigDecimal.ONE), admin))
-                .hasMessageContaining("计量方式和单位固定");
+                .hasMessageContaining("计量方式固定");
 
         // Unified dashboard summary converts COUNT (24 bottles * 1 jin) + WEIGHT (3.25 jin) = 27.25 jin
         var summary = reports.summary(dryId);
@@ -173,7 +187,7 @@ class CustomWarehouseTest {
         assertThatThrownBy(() -> warehouses.save(1L, new Warehouses.Form("零食仓库", "GENERAL", Warehouses.StorageType.SHELF_LAYER, Warehouses.DashboardUnit.WEIGHT, true, null), admin))
                 .hasMessageContaining("未填写单件重量");
 
-        // CSV export respects GRAM preference for dry goods weight products while keeping count products untouched
+        // CSV converts weight products and uses the renamed count unit with the original quantities.
         preferences.save(admin, new UserPreferences.Settings(UserPreferences.WeightUnit.GRAM));
         try {
             var export = mvc.perform(get("/api/stock/movements.csv").session(session).param("warehouseId", "" + dryId))
@@ -181,7 +195,8 @@ class CustomWarehouseTest {
             String csv = mvc.perform(asyncDispatch(export)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
             assertThat(csv).contains("\"1.625\",\"0\",\"1.625\"").contains("\"kg\"");
-            assertThat(csv).contains("\"24\",\"0\",\"24\"").contains("\"瓶\"");
+            assertThat(csv.lines()).anySatisfy(line ->
+                    assertThat(line).contains("\"DRY-IN-C\"", "\"24\",\"0\",\"24\"", "\"份\""));
         } finally {
             preferences.save(admin, new UserPreferences.Settings(UserPreferences.WeightUnit.JIN));
         }

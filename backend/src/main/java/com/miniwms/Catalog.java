@@ -175,9 +175,8 @@ class Catalog {
             Product current = db.one(PRODUCT_VIEW + " WHERE p.id=?", PRODUCT, "商品不存在", id);
             if (current.warehouseId() != warehouseId) throw ApiError.conflict("商品不属于当前仓库");
             if (submittedSku == null) fields[0] = current.sku();
-            boolean coreChanged = !current.unit().equals(unit) || current.measureType() != measureType;
-            if (coreChanged && current.specificationLocked())
-                throw ApiError.conflict("已有库存流水的商品计量方式和单位固定，不可修改");
+            if (current.specificationLocked() && current.measureType() != measureType)
+                throw ApiError.conflict("已有库存流水的商品计量方式固定，不可修改");
             Object[] values = java.util.Arrays.copyOf(fields, fields.length + 1);
             values[fields.length] = id;
             db.jdbc.update("""
