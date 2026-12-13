@@ -1,6 +1,6 @@
 const { api, ApiError } = require('../../utils/api')
 const { guard, warehouseData, syncAccess, shareAppEntry } = require('../../utils/page')
-const { isWeightItem, scanToken, pieceInput, pieceText, quantityInput, weightText, inputWeight, requestId, slotView, decimal } = require('../../utils/model')
+const { isWeightItem, scanTarget, pieceInput, pieceText, quantityInput, weightText, inputWeight, requestId, slotView, decimal } = require('../../utils/model')
 const pendingStore = require('../../utils/pending')
 
 function quickChoices(options, mode) {
@@ -140,8 +140,9 @@ Page({
     this.setUnit(slot)
     this.setData({ selected: slotView(slot, this._preference), error: '', result: null, quantity: '', pieceCount: '', preview: '', previewPieces: '', validation: '' })
   },
-  async resolve(token) {
-    const slot = await api('/slots/resolve/' + scanToken(token))
+  async resolve(result, path) {
+    const { token, code } = scanTarget(result, path)
+    const slot = token ? await api('/slots/resolve/' + token) : await api('/slots/resolve/wechat', { code })
     const app = getApp()
     if (slot.warehouseId !== app.warehouse.id) {
       const { mode, loading, locating } = this.data
@@ -169,7 +170,7 @@ Page({
     this.setData({ locating: true, error: '' })
     try {
       const value = await new Promise((resolve, reject) => wx.scanCode({ scanType: ['qrCode'], success: resolve, fail: reject }))
-      await this.resolve(value.result || value.path)
+      await this.resolve(value.result, value.path)
     } catch (error) {
       if (!String(error.errMsg || '').includes('cancel')) this.setData({ error: error.message || '扫码失败，请允许相机权限或输入完整库位编号' })
     } finally { this.setData({ locating: false }) }

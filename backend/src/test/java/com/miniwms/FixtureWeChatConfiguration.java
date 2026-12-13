@@ -24,6 +24,10 @@ public class FixtureWeChatConfiguration {
                 try { return new CodeImage(new QrCodes().png(ticket), "image/png"); }
                 catch (Exception error) { throw new IllegalStateException(error); }
             }
+            @Override CodeImage slotCode(java.util.UUID token) {
+                try { return new CodeImage(new QrCodes().png("https://mp.weixin.qq.com/test/" + token), "image/png"); }
+                catch (Exception error) { throw new IllegalStateException(error); }
+            }
         };
     }
 

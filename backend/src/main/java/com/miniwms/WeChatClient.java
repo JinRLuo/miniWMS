@@ -10,6 +10,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -59,18 +60,29 @@ class WeChatClient {
 
     CodeImage webLoginCode(String ticket, String environment) {
         if (!ticket.matches("[0-9a-f]{32}")) throw ApiError.bad("登录码无效");
-        if (appId.isBlank() || secret.isBlank()) throw unavailable("尚未配置微信登录，请联系管理员");
-        var uri = UriComponentsBuilder.fromUri(origin).path("/wxa/getwxacodeunlimit")
-                .queryParam("access_token", accessToken()).build().encode().toUri();
         var payload = Map.of("scene", ticket, "page", "pages/web-login/index", "width", 430,
                 "check_path", environment.equals("release"), "env_version", environment);
+        return requestImage("/wxa/getwxacodeunlimit", payload, "微信登录码", "网页登录确认页");
+    }
+
+    String appId() { return appId; }
+
+    CodeImage slotCode(UUID token) {
+        var payload = Map.of("path", "pages/operations/index?token=" + token, "width", 600);
+        return requestImage("/cgi-bin/wxaapp/createwxaqrcode", payload, "微信方形码", "出入库页");
+    }
+
+    private CodeImage requestImage(String path, Map<String, ?> payload, String name, String page) {
+        if (appId.isBlank() || secret.isBlank()) throw unavailable("尚未配置微信小程序，请联系管理员");
+        var uri = UriComponentsBuilder.fromUri(origin).path(path)
+                .queryParam("access_token", accessToken()).build().encode().toUri();
         try {
             var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8))
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(payload))).build();
             var response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() != 200) throw unavailable("微信登录码暂不可用，请稍后重试");
+            if (response.statusCode() != 200) throw unavailable(name + "暂不可用，请稍后重试");
             byte[] bytes = response.body();
-            if (bytes.length > 1024 * 1024) throw unavailable("微信登录码返回异常，请稍后重试");
+            if (bytes.length > 1024 * 1024) throw unavailable(name + "返回异常，请稍后重试");
             if (bytes.length >= 8 && bytes[0] == (byte) 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G')
                 return new CodeImage(bytes, "image/png");
             if (bytes.length >= 3 && bytes[0] == (byte) 0xff && bytes[1] == (byte) 0xd8 && bytes[2] == (byte) 0xff)
@@ -78,13 +90,14 @@ class WeChatClient {
             var error = json.readTree(bytes);
             int code = error == null ? -1 : error.path("errcode").asInt(-1);
             if (code == 40001 || code == 42001) clearAccessToken();
-            if (code == 41030) throw unavailable("请先发布包含网页登录确认页的小程序版本，再使用微信扫码登录");
-            if (code == 85412) throw unavailable("请先完成小程序主体认证，再使用微信扫码登录");
-            throw unavailable("微信登录码生成失败，请联系管理员检查接口权限及配置");
+            if (code == 41030) throw unavailable("请先发布包含" + page + "的小程序版本，再生成" + name);
+            if (code == 85412) throw unavailable("请先完成小程序主体认证，再生成" + name);
+            if (code == 45029) throw unavailable(name + "生成数量已达上限，已保存的码仍可使用");
+            throw unavailable(name + "生成失败，请联系管理员检查接口权限及配置");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); throw unavailable("微信服务请求中断，请重试");
         } catch (IOException | IllegalArgumentException e) {
-            throw unavailable("微信登录码暂不可用，请稍后重试");
+            throw unavailable(name + "暂不可用，请稍后重试");
         }
     }
 
@@ -101,11 +114,11 @@ class WeChatClient {
             String token = result.path("access_token").asText();
             int expires = result.path("expires_in").asInt();
             if (result.path("errcode").asInt() != 0 || token.isBlank() || token.length() > 2048 || expires <= 60)
-                throw unavailable("微信登录码服务尚未就绪，请联系管理员检查配置");
+                throw unavailable("微信制码服务尚未就绪，请联系管理员检查配置");
             accessToken = token;
             tokenExpiresAt = Instant.now().plusSeconds(Math.min(expires, 7200) - 60);
             return token;
-        } catch (IOException e) { throw unavailable("微信登录码服务暂不可用，请稍后重试"); }
+        } catch (IOException e) { throw unavailable("微信制码服务暂不可用，请稍后重试"); }
     }
 
     private synchronized void clearAccessToken() { accessToken = null; tokenExpiresAt = Instant.EPOCH; }

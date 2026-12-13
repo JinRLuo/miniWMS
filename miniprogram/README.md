@@ -108,13 +108,14 @@ mvn -f backend/pom.xml spring-boot:run -Dspring-boot.run.arguments=--server.port
 
 将 `app/config.js` 的 `develop` 改成 `http://127.0.0.1:8081`，可在开发者工具本地设置中启用本地接口调试并重新编译。PC 和小程序均必须通过微信身份登录，真实联调前须设置上面的服务端配置。自动测试会使用隔离的微信接口替身，不在生产代码中提供模拟登录后门。数据库在后端退出后清空。真机上的 `127.0.0.1` 指手机自身，真机验收请使用已配置合法域名的 HTTPS 测试服务。
 
-## 现有二维码
+## 库位二维码
 
-小程序内的「扫一扫格子码」可读取现有 `/m/slot/<UUID>` 货架标签、原域名标签以及 UUID 内容，仅提取 token 并通过自己的后端解析，不会请求二维码中的任意 URL。也可手动输入格子完整编号。扫描零食仓库的原货架标签会自动选择零食仓库，按货架层定位，继续使用原商品单位和整数数量。
+管理端默认打印「微信方形码」。后端通过微信 [createQRCode](https://developers.weixin.qq.com/miniprogram/dev/server/API/qrcode-link/qr-code/api_createqrcode.html) 为库位生成指向 `pages/operations/index?token=<UUID>` 的方形二维码，并将纯黑白 PNG 和微信链接保存到数据库。该方式无需配置普通链接规则。请先发布支持新版标签的小程序，再部署配套后端和管理端。先用同一张试印标签验证以下两种入口。
 
-目前已有标签在微信外部直接扫描仍然打开 H5。若要用微信扫一扫现有普通链接二维码后直接进入小程序，需要在微信公众平台配置「扫普通链接二维码打开小程序」规则，指向 `pages/operations/index`，匹配对应站点的 `/m/slot/` 链接，并完成平台校验与发布。小程序已支持该入口传入的 `q` 参数；直接调试也支持 `token=<UUID>` 或 `scene=<UUID>`。这项后台配置没有包含在代码提交中，普通二维码不会因新增小程序代码而自动改变打开方式。
+- 微信扫一扫打开小程序出入库页，登录并通过仓库权限检查后定位到对应库位。
+- 小程序内扫一扫保留当前入库或出库模式，优先读取 [wx.scanCode](https://developers.weixin.qq.com/miniprogram/dev/api/device/scan/wx.scanCode.html) 返回的页面路径。若只收到微信链接，后端按当前 AppID 和完整链接查找已保存的库位。扫码不会访问码中的外部网址。
 
-扫码调用见 [微信扫码类型定义](https://github.com/wechat-miniprogram/api-typings/blob/master/types/wx/lib.wx.api.d.ts)，链接二维码配置见 [微信官方说明](https://developers.weixin.qq.com/miniprogram/introduction/qrcode.html)。
+小程序内也可扫描原域名的 `/m/slot/<UUID>` 网页标签或 UUID 码，或手动输入完整库位编号。微信扫一扫旧网页标签通常打开 H5。已配置[普通链接二维码规则](https://developers.weixin.qq.com/miniprogram/introduction/qrcode.html)的账号仍可使用 `q` 参数进入，调试时也支持 `token=<UUID>` 或 `scene=<UUID>`。若账号无法开启该规则，需要换印微信方形码才能从微信直达小程序。
 
 ## 重量与重试
 
@@ -142,4 +143,4 @@ npm --prefix miniprogram run smoke
 
 `smoke` 自动启动独立 Spring 进程，强制使用 H2 内存库和随机回环端口，结束后关闭。它通过仅在 `target/test-classes` 中的微信接口替身建立真实 HTTP 微信会话，验证首页、库存、单位及姓名保存、超时重试不重复记账、二维码和操作员数据范围；微信认证链路由独立客户端测试及后端 `WeChatAuthTest`、`WeChatClientTest` 覆盖。测试不会使用 `.env.cloud` 或访问线上数据库。GitHub Actions 一并运行这些检查；小程序上传、审核与发布仍通过微信平台单独完成。
 
-建议真机最后验收：首次打开自动登录后进入待授权页；管理员按账号编号授权；用户刷新后进入工作台；分别验证操作员与管理员范围、撤销授权和停用；再验收扫码、斤或克/千克出入库、管理员全部记录与操作员本人记录、会话失效自动恢复，确认普通链接二维码规则生效。
+真机验收时，先验证首次登录、授权与撤权、账号停用和会话恢复。再用微信扫一扫和小程序内扫码定位同一库位，检查旧标签兼容性、斤或克/千克出入库，以及管理员和操作员的记录范围。

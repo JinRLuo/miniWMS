@@ -93,6 +93,11 @@ class WarehouseDb {
         return one(SLOT_VIEW + " WHERE s.qr_token=? AND s.deleted=FALSE", SLOT, "货架二维码无效或库位已删除", token.toString());
     }
 
+    UUID slotToken(long id) {
+        return one("SELECT qr_token FROM shelf_slots WHERE id=? AND deleted=FALSE",
+                (rs, row) -> UUID.fromString(rs.getString(1)), "库位不存在或已删除", id);
+    }
+
     Slot byCode(String code, long warehouseId) {
         return one(SLOT_VIEW + " WHERE UPPER(s.code)=? AND h.warehouse_id=? AND s.deleted=FALSE", SLOT, "当前仓库没有此库位编号",
                 code.trim().toUpperCase(java.util.Locale.ROOT), warehouseId);

@@ -108,6 +108,10 @@ test('native client against an isolated Spring backend: session, units, retry, Q
       headers: { Cookie: [...storage.values()][0].JSESSIONID ? 'JSESSIONID=' + [...storage.values()][0].JSESSIONID : '' },
     })
     assert.equal(qr.status, 200)
+    const printPath = '/slots/' + slot.id + '/qrcode'
+    const wechatLabel = await api(printPath, {})
+    assert.match(wechatLabel.png, /^iVBORw0KGgo/)
+    assert.deepEqual(await api(printPath, {}), wechatLabel)
     const history = loadPage('pages/history/index')
     await history.initialize()
     assert.ok(history.data.rows.length > 0)
@@ -140,6 +144,7 @@ test('native client against an isolated Spring backend: session, units, retry, Q
     await inventory.load()
     assert.equal(requests.length, beforeInventory, 'Operator inventory guard must not request admin data')
     await assert.rejects(api('/products'), error => error.status === 403)
+    await assert.rejects(api(printPath, {}), error => error.status === 403)
     operation._owner = app.user.id
     await operation.load()
     operation.select(slot)

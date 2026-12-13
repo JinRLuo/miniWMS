@@ -79,6 +79,60 @@ test('scanning an existing snack label selects its warehouse and keeps integer p
   assert.equal(page.data.preview, '15 盒')
 })
 
+test('WeChat launch, in-app path, opaque URL and legacy labels all select the same slot', async () => {
+  const token = '11111111-1111-4111-8111-111111111111'
+  const link = 'https://mp.weixin.qq.com/a/AbC-123'
+  const snack = { id: 9, warehouseId: 1, productId: 4, code: 'S01-1', unit: '盒', quantity: 12,
+    active: true, productActive: true, productName: '饼干', sku: 'SNACK' }
+  const lookups = []
+  wx.request = options => {
+    const url = new URL(options.url)
+    assert.equal(url.origin, new URL(require('../app/config').baseUrl).origin)
+    let data
+    if (url.pathname.endsWith('/auth/csrf')) data = { token: 'csrf' }
+    else if (url.pathname.endsWith('/stock/context')) data = { locations: url.searchParams.get('warehouseId') === '1' ? [snack] : [] }
+    else if (url.pathname.includes('/slots/resolve/')) {
+      lookups.push([options.method, url.pathname, options.data])
+      data = snack
+    } else assert.fail('Unexpected request: ' + url.pathname)
+    options.success({ statusCode: 200, data })
+  }
+  wx.switchTab = options => routes.push(options.url)
+  const path = 'pages/operations/index'
+  app.onShow({ path, query: { token, q: link } })
+  assert.equal(routes.at(-1), '/' + path)
+  const page = loadPage(path)
+  await page.load()
+  assert.equal(app.warehouse.id, 1)
+  assert.equal(page.data.selected.id, snack.id)
+  assert.equal(app.operation, null)
+  assert.equal(page.data.mode, 'IN')
+  assert.deepEqual(lookups.pop(), ['GET', '/api/slots/resolve/' + token, undefined])
+
+  page.data.mode = 'OUT'
+  for (const value of [
+    { result: link, path: path + '?token=' + token },
+    { path: encodeURIComponent(path + '?token=' + token) },
+    { path: 'pages/other/index', result: 'https://warehouse.example/m/slot/' + token },
+    { result: token },
+    { result: link },
+  ]) {
+    page.data.selected = null
+    wx.scanCode = options => options.success(value)
+    await page.scan()
+    assert.equal(page.data.error, '')
+    assert.equal(page.data.selected.id, snack.id)
+    assert.equal(page.data.mode, 'OUT')
+    assert.deepEqual(lookups.pop(), value.result === link && !value.path
+      ? ['POST', '/api/slots/resolve/wechat', { code: link }]
+      : ['GET', '/api/slots/resolve/' + token, undefined])
+  }
+  wx.scanCode = options => options.success({ result: 'https://mp.weixin.qq.com.example.org/AbC-123' })
+  await page.scan()
+  assert.match(page.data.error, /未识别/)
+  assert.equal(lookups.length, 0)
+})
+
 test('snack history uses product selection and clears another warehouse filters', async () => {
   wx.request = options => {
     const url = new URL(options.url); requests.push(url)

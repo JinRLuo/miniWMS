@@ -67,9 +67,18 @@ function scanToken(raw) {
   if (!match) throw new Error('未识别到小满仓库助手库位二维码，请扫描仓库标签')
   return match[1].toLowerCase()
 }
+function scanTarget(result, path) {
+  // WeChat can return both an opaque QR URL and the mini program path with the slot token.
+  if (path) {
+    try { return { token: scanToken(path) } } catch (_) { /* Try the original QR content. */ }
+  }
+  const code = String(result || '').trim()
+  if (code.length <= 512 && /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*weixin\.qq\.com\/[!-~]+$/.test(code)) return { code }
+  return { token: scanToken(code) }
+}
 function entryToken(options) {
   const query = options && options.query || {}
-  const raw = query.q || query.token || query.scene
+  const raw = query.token || query.q || query.scene
   if (!raw) return ''
   return scanToken(raw)
 }
@@ -108,4 +117,4 @@ function slotView(slot, preference) {
     unitPriceLabel: unitPriceText(slot.unitPrice, preference, slot.unit, slot.measureType),
   })
 }
-module.exports = { isWeightItem, unitPriceText, pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, convertedWeightText, inputWeight, quantityInput, requestId, scanToken, entryToken, dateTime, historyRange, movement, slotView }
+module.exports = { isWeightItem, unitPriceText, pieceText, pieceInput, unitLabel, decimal, weight, weightParts, weightText, convertedWeightText, inputWeight, quantityInput, requestId, scanToken, scanTarget, entryToken, dateTime, historyRange, movement, slotView }

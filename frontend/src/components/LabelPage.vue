@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { labelLayout, type LabelPaper } from '../label-print'
 import type { Slot } from '../model'
 
-const props = defineProps<{ paper: LabelPaper; slot: Slot }>()
+const props = defineProps<{ paper: LabelPaper; slot: Slot; image: string }>()
 const layout = computed(() => labelLayout(props.paper, props.slot.code))
 // Scale the same label to the preview card and to the physical page.
 const length = (mm: number) => (100 * mm / props.paper.width) + 'cqw'
@@ -11,7 +11,7 @@ const length = (mm: number) => (100 * mm / props.paper.width) + 'cqw'
 
 <template>
   <div class="label-page" :class="{ landscape: paper.landscape }" :style="{ aspectRatio: paper.width + ' / ' + paper.height }">
-    <img :src="'/api/slots/' + slot.id + '/qrcode'" :alt="slot.code + ' 二维码'" :style="{ width: length(layout.side) }">
+    <img :src="image" :alt="slot.code + ' 二维码'" :style="{ width: length(layout.side) }">
     <strong :style="{ fontSize: length(layout.font), [paper.landscape ? 'marginLeft' : 'marginTop']: length(paper.gap) }">{{ layout.caption }}</strong>
   </div>
 </template>

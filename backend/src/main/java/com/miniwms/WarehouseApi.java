@@ -27,15 +27,17 @@ class WarehouseApi {
     private final String publicUrl;
     private final Warehouses warehouses;
     private final QrCodes qrCodes;
+    private final WeChatSlotCodes wechatCodes;
 
     WarehouseApi(WarehouseDb db, Catalog catalog, Accounts accounts, Stock stock, Warehouses warehouses, QrCodes qrCodes,
-                 @Value("${wms.public-url}") String publicUrl) {
+                 WeChatSlotCodes wechatCodes, @Value("${wms.public-url}") String publicUrl) {
         this.db = db;
         this.catalog = catalog;
         this.accounts = accounts;
         this.stock = stock;
         this.warehouses = warehouses;
         this.qrCodes = qrCodes;
+        this.wechatCodes = wechatCodes;
         this.publicUrl = publicUrl;
         if (!publicUrl.isBlank()) {
             URI origin = URI.create(publicUrl);
@@ -198,11 +200,27 @@ class WarehouseApi {
         return slot;
     }
 
+    record WeChatScan(String code) {}
+    record SlotImage(byte[] png) {}
+
+    @PostMapping("/slots/resolve/wechat")
+    WarehouseDb.Slot resolveWechat(@RequestBody WeChatScan scan, @AuthenticationPrincipal Accounts.Principal user) {
+        var slot = wechatCodes.resolve(scan.code());
+        db.requireWarehouseAccess(user.id(), slot.warehouseId());
+        return slot;
+    }
+
+    @PostMapping("/slots/{id}/qrcode")
+    SlotImage wechatQr(@PathVariable long id, @AuthenticationPrincipal Accounts.Principal user) {
+        db.requireWarehouseAccess(user.id(), db.slot(id).warehouseId());
+        return new SlotImage(wechatCodes.image(id));
+    }
+
     @GetMapping("/slots/{id}/qrcode")
     ResponseEntity<byte[]> qr(@PathVariable long id, HttpServletRequest request,
                               @AuthenticationPrincipal Accounts.Principal user) throws Exception {
         db.requireWarehouseAccess(user.id(), db.slot(id).warehouseId());
-        var token = db.one("SELECT qr_token FROM shelf_slots WHERE id=? AND deleted=FALSE", (r, n) -> r.getString(1), "库位不存在或已删除", id);
+        var token = db.slotToken(id).toString();
         UriComponentsBuilder uri = publicUrl.isBlank()
                 ? UriComponentsBuilder.newInstance().scheme(request.getScheme()).host(request.getServerName())
                     .port(request.getServerPort())

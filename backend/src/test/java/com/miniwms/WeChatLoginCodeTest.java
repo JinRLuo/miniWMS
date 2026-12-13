@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ class WeChatLoginCodeTest {
     private final List<JsonNode> codeBodies = new ArrayList<>();
     private String tokenBody = "{\"access_token\":\"private-access-token\",\"expires_in\":7200}";
     private byte[] codeBody;
+    private String codePath = "/wxa/getwxacodeunlimit";
 
     @BeforeEach
     void start() throws Exception {
@@ -33,7 +35,7 @@ class WeChatLoginCodeTest {
             if (request.getRequestURI().getPath().equals("/cgi-bin/stable_token")) {
                 tokenBodies.add(body); response = tokenBody.getBytes(StandardCharsets.UTF_8);
             } else {
-                assertThat(request.getRequestURI().getPath()).isEqualTo("/wxa/getwxacodeunlimit");
+                assertThat(request.getRequestURI().getPath()).isEqualTo(codePath);
                 codeBodies.add(body); response = codeBody;
             }
             request.sendResponseHeaders(200, response.length);
@@ -61,6 +63,20 @@ class WeChatLoginCodeTest {
         assertThat(codeBodies.get(1).path("env_version").asText()).isEqualTo("trial");
         assertThat(codeBodies.get(1).path("check_path").asBoolean()).isFalse();
         assertThat(codeBodies.toString()).doesNotContain("private-app-secret", "private-access-token");
+    }
+
+    @Test
+    void slotCodeUsesTheSquareCodeEndpointAndCarriesTheFullSlotToken() {
+        codePath = "/cgi-bin/wxaapp/createwxaqrcode";
+        UUID token = UUID.randomUUID();
+        assertThat(client.slotCode(token).bytes()).isEqualTo(codeBody);
+        assertThat(codeBodies).hasSize(1);
+        var request = codeBodies.get(0);
+        assertThat(request.get("path").asText()).isEqualTo("pages/operations/index?token=" + token);
+        assertThat(request.get("width").asInt()).isEqualTo(600);
+        assertThat(request.size()).isEqualTo(2);
+        codeBody = "{\"errcode\":45029,\"errmsg\":\"private-access-token\"}".getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> client.slotCode(token)).hasMessageContaining("上限").hasMessageNotContaining("private-access-token");
     }
 
     @Test

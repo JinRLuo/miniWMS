@@ -1,5 +1,6 @@
 export interface LabelSettings {
   mode: 'label' | 'a4'
+  codeType: 'wechat' | 'h5'
   landscape: boolean
   width: number | ''
   height: number | ''
@@ -7,7 +8,33 @@ export interface LabelSettings {
   gap: number | ''
 }
 
-export const defaultLabel: LabelSettings = { mode: 'label', landscape: false, width: 30, height: 40, margin: 0.5, gap: 0 }
+export const defaultLabel: LabelSettings = { mode: 'label', codeType: 'wechat', landscape: false, width: 30, height: 40, margin: 0.5, gap: 0 }
+
+export function labelImage(id: number, type: LabelSettings['codeType'], images: Map<number, string>) {
+  return type === 'h5' ? '/api/slots/' + id + '/qrcode' : images.get(id)
+}
+
+export async function loadWechatLabels(ids: number[], images: Map<number, string>,
+  fetchImage: (id: number) => Promise<string>, cancelled: () => boolean) {
+  const queue = [...new Set(ids)].filter(id => !images.has(id))
+  let next = 0
+  let failure: Error | undefined
+  async function load() {
+    while (!failure && !cancelled() && next < queue.length) {
+      const id = queue[next++]
+      try {
+        const png = await fetchImage(id)
+        if (!png) throw new Error('微信方形码为空')
+        images.set(id, 'data:image/png;base64,' + png)
+      } catch (error) {
+        failure ??= error instanceof Error ? error : new Error('微信方形码加载失败')
+      }
+    }
+  }
+  // Bound the number of outstanding requests even for an entire warehouse.
+  await Promise.all([load(), load(), load()])
+  if (failure) throw failure
+}
 
 export function orientLabel(settings: LabelSettings, landscape: boolean): LabelSettings {
   if (settings.landscape === landscape) return settings

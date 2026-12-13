@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Download, Printer, RectangleHorizontal, RectangleVertical } from 'lucide-vue-next'
-import { defaultLabel, labelPaper, orientLabel, type LabelSettings } from '../label-print'
+import { api, errorMessage } from '../api'
+import { defaultLabel, labelImage, labelPaper, loadWechatLabels, orientLabel, type LabelSettings } from '../label-print'
 import type { Slot } from '../model'
 import LabelPage from './LabelPage.vue'
 
-defineProps<{ slots: Slot[] }>()
+const props = defineProps<{ slots: Slot[] }>()
 defineEmits<{ close: [] }>()
 
 const storageKey = 'wms:label-print'
@@ -13,7 +14,8 @@ function loadSettings(): LabelSettings {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) || 'null')
     if (saved && ['label', 'a4'].includes(saved.mode) && typeof saved.landscape === 'boolean'
-      && typeof labelPaper({ ...saved, mode: 'label' }) !== 'string') return saved
+      && typeof labelPaper({ ...saved, mode: 'label' }) !== 'string')
+      return { ...saved, codeType: saved.codeType === 'h5' ? 'h5' : 'wechat' }
   } catch { /* Storage may be unavailable in private browsing. */ }
   return { ...defaultLabel }
 }
@@ -26,9 +28,30 @@ const paper = computed(() => labelPaper(settings.value))
 const printSheet = ref<HTMLDivElement>()
 const printing = ref(false)
 const error = ref('')
+const images = ref(new Map<number, string>())
+const wechat = computed(() => settings.value.codeType === 'wechat')
+const labels = computed(() => props.slots.flatMap(slot => {
+  const image = labelImage(slot.id, settings.value.codeType, images.value)
+  return image ? [{ slot, image }] : []
+}))
+const ready = computed(() => props.slots.length > 0 && labels.value.length === props.slots.length)
+const retry = ref(0)
+const loadError = ref('')
+watch([wechat, retry, () => props.slots], async ([useWechat], _, onCleanup) => {
+  loadError.value = error.value = ''
+  if (!useWechat) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  try {
+    await loadWechatLabels(props.slots.map(slot => slot.id), images.value,
+      async id => (await api<{ png: string }>('/slots/' + id + '/qrcode', {})).png, () => cancelled)
+  } catch (cause) {
+    if (!cancelled) loadError.value = errorMessage(cause)
+  }
+}, { immediate: true })
 
 async function print() {
-  if (printing.value || !printSheet.value || typeof paper.value === 'string') return
+  if (printing.value || !ready.value || !printSheet.value || typeof paper.value === 'string') return
   printing.value = true
   error.value = ''
   try {
@@ -48,6 +71,13 @@ async function print() {
 <template>
   <fieldset class="label-settings" :disabled="printing">
     <div class="label-options">
+      <div class="tabs compact" role="group" aria-label="二维码类型">
+        <button :aria-pressed="wechat" :class="{ selected: wechat }" @click="settings.codeType = 'wechat'">微信方形码</button>
+        <button :aria-pressed="!wechat" :class="{ selected: !wechat }" @click="settings.codeType = 'h5'">普通网页码</button>
+      </div>
+      <small>{{ wechat ? '微信扫一扫进入小程序，也可在小程序内扫码。首次生成后保存，补打直接复用。' : '微信扫一扫打开 H5 网页，也可在小程序内扫码。' }}</small>
+    </div>
+    <div class="label-options">
       <div class="tabs compact" role="group" aria-label="纸张类型">
         <button :aria-pressed="settings.mode === 'label'" :class="{ selected: settings.mode === 'label' }" @click="settings.mode = 'label'">自定义标签纸</button>
         <button :aria-pressed="settings.mode === 'a4'" :class="{ selected: settings.mode === 'a4' }" @click="settings.mode = 'a4'">A4</button>
@@ -56,7 +86,7 @@ async function print() {
         <button :aria-pressed="!settings.landscape" :class="{ selected: !settings.landscape }" @click="settings = orientLabel(settings, false)"><RectangleVertical :size="16" /> 竖排</button>
         <button :aria-pressed="settings.landscape" :class="{ selected: settings.landscape }" @click="settings = orientLabel(settings, true)"><RectangleHorizontal :size="16" /> 横排</button>
       </div>
-      <button v-if="settings.mode === 'label'" class="text-button" @click="settings = { ...defaultLabel }">恢复 30 × 40 mm</button>
+      <button v-if="settings.mode === 'label'" class="text-button" @click="settings = { ...defaultLabel, codeType: settings.codeType }">恢复 30 × 40 mm</button>
     </div>
     <div v-if="settings.mode === 'label'" class="label-fields">
       <label class="field">纸宽（mm）<input v-model.number="settings.width" type="number" min="5" max="500" step="0.1"></label>
@@ -67,11 +97,16 @@ async function print() {
     <p v-if="typeof paper === 'string'" class="inline-error" role="alert">{{ paper }}</p>
     <small v-else>打印预览应为 {{ paper.width }} × {{ paper.height }} mm（{{ paper.landscape ? '横排' : '竖排' }}）。请选择相同纸张，缩放 100%，无边距，关闭页眉和页脚。</small>
   </fieldset>
-  <template v-if="typeof paper !== 'string'">
+  <p v-if="loadError" class="error panel-message" role="alert">
+    {{ loadError }} 可重试或切换到普通网页码。
+    <button class="text-button" @click="retry++">重试</button>
+  </p>
+  <p v-else-if="wechat && !ready" class="panel-message" role="status">正在准备微信方形码（{{ labels.length }}/{{ slots.length }}）…</p>
+  <template v-if="typeof paper !== 'string' && ready">
     <div class="label-grid">
-      <article v-for="slot in slots" :key="slot.id" class="label-preview" :style="{ maxWidth: Math.min(320, 260 * paper.width / paper.height) + 'px' }">
-        <LabelPage :paper="paper" :slot="slot" />
-        <a class="text-button" :href="'/api/slots/' + slot.id + '/qrcode'" :download="slot.code + '.png'"><Download :size="15" /> 下载二维码</a>
+      <article v-for="{ slot, image } in labels" :key="slot.id" class="label-preview" :style="{ maxWidth: Math.min(320, 260 * paper.width / paper.height) + 'px' }">
+        <LabelPage :paper="paper" :slot="slot" :image="image" />
+        <a class="text-button" :href="image" :download="slot.code + (wechat ? '-wechat.png' : '.png')"><Download :size="15" /> 下载二维码</a>
       </article>
     </div>
     <Teleport to="head">
@@ -79,7 +114,7 @@ async function print() {
     </Teleport>
     <Teleport to="body">
       <div ref="printSheet" class="qr-print-sheet" aria-hidden="true" :style="{ width: paper.width + 'mm', '--paper-height': paper.height + 'mm' }">
-        <LabelPage v-for="slot in slots" :key="slot.id" :paper="paper" :slot="slot" class="qr-print-page" />
+        <LabelPage v-for="{ slot, image } in labels" :key="slot.id" :paper="paper" :slot="slot" :image="image" class="qr-print-page" />
       </div>
     </Teleport>
   </template>
@@ -87,7 +122,7 @@ async function print() {
   <div class="dialog-foot">
     <small>共 {{ slots.length }} 张，每张一个库位</small>
     <button class="secondary" @click="$emit('close')">关闭</button>
-    <button class="primary" :disabled="printing || typeof paper === 'string' || !slots.length" @click="print"><Printer :size="17" /> {{ printing ? '正在准备…' : '打印标签' }}</button>
+    <button class="primary" :disabled="printing || typeof paper === 'string' || !ready" @click="print"><Printer :size="17" /> {{ printing ? '正在准备…' : '打印标签' }}</button>
   </div>
 </template>
 

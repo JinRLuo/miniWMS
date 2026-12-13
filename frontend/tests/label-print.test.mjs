@@ -5,7 +5,41 @@ import ts from 'typescript'
 
 const source = readFileSync(new URL('../src/label-print.ts', import.meta.url), 'utf8')
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
-const { defaultLabel, labelPaper, orientLabel, labelLayout } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'))
+const { defaultLabel, labelImage, labelPaper, loadWechatLabels, orientLabel, labelLayout } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'))
+
+test('WeChat labels share one image per slot and never substitute web codes', async () => {
+  const images = new Map()
+  const ids = [3, 1, 4, 2]
+  const calls = []
+  assert.equal(defaultLabel.codeType, 'wechat')
+  assert.equal(labelImage(3, 'wechat', images), undefined)
+  assert.equal(labelImage(3, 'h5', images), '/api/slots/3/qrcode')
+  const fetch = async id => { calls.push(id); return 'png' + id }
+  await loadWechatLabels(ids, images, fetch, () => false)
+  await loadWechatLabels(ids, images, fetch, () => false)
+  assert.deepEqual(calls, ids)
+  for (const id of ids) {
+    assert.equal(labelImage(id, 'wechat', images), 'data:image/png;base64,png' + id)
+    assert.equal(labelImage(id, 'h5', images), '/api/slots/' + id + '/qrcode')
+  }
+})
+
+test('failed or cancelled batches stop requesting new codes and retry only missing ones', async () => {
+  const images = new Map([[1, 'saved']])
+  const ids = [1, 2, 3, 4, 5, 6]
+  await assert.rejects(loadWechatLabels(ids, images, async id => {
+    if (id === 2) throw new Error('denied')
+    return String(id)
+  }, () => false), /denied/)
+  assert.deepEqual([...images.keys()], [1, 3, 4])
+  const retried = []
+  const fetch = async id => { retried.push(id); return String(id) }
+  await loadWechatLabels(ids, images, fetch, () => true)
+  assert.equal(retried.length, 0)
+  await loadWechatLabels(ids, images, fetch, () => false)
+  assert.deepEqual(retried, [2, 5, 6])
+  assert.equal(images.size, ids.length)
+})
 
 test('30 × 40 mm labels fill the short edge and keep the same QR and caption size when rotated', () => {
   const upright = labelPaper(defaultLabel)

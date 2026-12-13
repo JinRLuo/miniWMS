@@ -56,7 +56,7 @@ class Security {
                         .requestMatchers("/api/admin/**", "/api/products", "/api/products/**", "/api/shelves", "/api/shelves/**", "/api/reports/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/slots", "/api/slots/*/qrcode").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/slots/*", "/api/slots/*/piece-count").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/slots/*/unbind").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/slots/*/unbind", "/api/slots/*/qrcode").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/slots/*").hasRole("ADMIN")
                         .requestMatchers("/api/**").hasAnyRole("ADMIN", "OPERATOR")
                         .anyRequest().permitAll())
