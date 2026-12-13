@@ -279,7 +279,7 @@ const catalogSource = read('components/CatalogView.vue').replace('</script>', `d
 });\n</script>`)
 const { default: CatalogView } = await import(moduleUrl(compileScript(parse(catalogSource).descriptor, { id: 'pc-catalog-test' }).content, {
   '../model': model, '../api': catalogApi, '../weight': weight,
-  './FishShelfBoard.vue': stub, './AppSelect.vue': stub, './WeightInput.vue': stub, 'lucide-vue-next': lucide,
+  './FishShelfBoard.vue': stub, './LabelPrinter.vue': stub, './AppSelect.vue': stub, './WeightInput.vue': stub, 'lucide-vue-next': lucide,
 }))
 CatalogView.render = () => null
 

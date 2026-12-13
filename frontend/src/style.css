@@ -152,6 +152,9 @@ textarea { resize: vertical; }
 .shelf-strip { display: flex; flex-wrap: wrap; gap: 9px; padding: 13px 18px; }
 .shelf-strip > div { display: flex; gap: 8px; align-items: center; padding: 5px 10px; background: #eef6f0; border-radius: 7px; font-size: 13px; }
 .shelf-strip > div > span { color: var(--muted); }
+.text-button.shelf-delete { color: #ae3d2b; }
+.primary.shelf-delete { background: #b43524; }
+.primary.shelf-delete:not(:disabled):hover { background: #92291c; }
 .shelf-visual { padding: 14px 18px 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 14px; }
 .shelf-rack { border: 1px solid var(--stroke); border-radius: 10px; overflow: hidden; }
 .shelf-rack h3 { background: #e9f4ee; padding: 12px; }
@@ -226,10 +229,6 @@ dialog::backdrop { background: #102d2470; backdrop-filter: blur(3px); }
 .dialog-form { padding: 20px; }
 .dialog-form .dialog-foot { margin: 2px -20px -20px; }
 .qr-dialog { max-width: min(790px, calc(100% - 26px)); }
-.label-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(142px, 1fr)); gap: 9px; padding: 15px; justify-items: stretch; }
-.qr-label { border: 1px solid var(--stroke); border-radius: 10px; display: grid; justify-items: center; align-content: start; text-align: center; padding: 6px 7px 9px; font-size: 13px; overflow-wrap: anywhere; break-inside: avoid; }
-.qr-label img { width: min(137px, 100%); aspect-ratio: 1; object-fit: contain; }
-.qr-label strong { font-size: 16px; }
 .qr-print-sheet { display: none; }
 .camera { position: relative; width: 100%; aspect-ratio: 4 / 3; min-height: 180px; max-height: 320px; overflow: hidden; background: #0f221a; border-radius: 11px; }
 .camera video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
@@ -330,27 +329,19 @@ dialog::backdrop { background: #102d2470; backdrop-filter: blur(3px); }
   .metric-icon { width: 34px; height: 34px; }
 }
 @media print {
-  @page { size: A4 portrait; margin: 0; }
   html:has(.qr-print-sheet) { background: white; }
   body:has(.qr-print-sheet) { margin: 0; background: white; }
   body:has(.qr-print-sheet) > :not(.qr-print-sheet),
   body:has(.qr-print-sheet) dialog { display: none !important; }
-  .qr-print-sheet { display: block; }
+  .qr-print-sheet { display: block; max-width: 100%; margin: 0 auto; }
   .qr-print-page {
-    height: 296mm;
-    width: 100%;
-    padding: 10mm;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12mm;
+    /* Leave room for the browser to round fractional page heights to pixels. */
+    height: calc(var(--paper-height) - 0.3mm);
+    overflow: hidden;
     break-inside: avoid;
     break-after: page;
   }
   .qr-print-page:last-child { break-after: auto; }
-  .qr-print-page img { display: block; width: 100%; max-width: 190mm; aspect-ratio: 1; image-rendering: pixelated; }
-  .qr-print-page strong { max-width: 100%; color: black; font: 700 48pt/1.1 ui-monospace, monospace; overflow-wrap: anywhere; text-align: center; }
 }
 
 /* Warehouse selection and fish-maw cell locations. */

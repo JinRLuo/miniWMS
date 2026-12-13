@@ -47,6 +47,8 @@ class OperatorAccessTest {
         for(String path:List.of("/api/products/"+f.product(),"/api/shelves/"+f.shelf(),"/api/slots/"+f.slot()))
             mvc.perform(put(path).session(own).with(csrf()).contentType(APPLICATION_JSON).content("{}"))
                     .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/shelves/"+f.shelf()).session(own).with(csrf()).param("warehouseId","2"))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/stock/context").session(own).param("warehouseId","2"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.historyProducts").isEmpty()).andExpect(jsonPath("$.historySlots").isEmpty());
         for(String type:List.of("in","out")) {

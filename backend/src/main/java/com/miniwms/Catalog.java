@@ -110,7 +110,7 @@ class Catalog {
 
     List<Shelf> shelves(long warehouseId) {
         warehouses.get(warehouseId);
-        return db.jdbc.query("SELECT * FROM shelves WHERE warehouse_id=? ORDER BY code", SHELF, warehouseId);
+        return db.jdbc.query("SELECT * FROM shelves WHERE warehouse_id=? AND deleted=FALSE ORDER BY code", SHELF, warehouseId);
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -227,7 +227,7 @@ class Catalog {
             shelfId = db.insert("INSERT INTO shelves(code,name,layer_count,warehouse_id,storage_type) VALUES(?,?,?,?,?)",
                     code, name, layers, warehouseId, storageType.name());
         } else {
-            Shelf current = db.one("SELECT * FROM shelves WHERE id=? FOR UPDATE", SHELF, "货架不存在", id);
+            Shelf current = db.one("SELECT * FROM shelves WHERE id=? AND deleted=FALSE FOR UPDATE", SHELF, "货架不存在或已删除", id);
             if (current.warehouseId() != warehouseId) throw ApiError.conflict("货架不属于当前仓库");
             if (!current.code().equals(code)) throw ApiError.conflict("已建货架的编号固定");
             if (form.storageType() != null && form.storageType() != current.storageType()) {
@@ -275,6 +275,34 @@ class Catalog {
         }
         db.audit(actor, id == null ? "SHELF_CREATE" : "SHELF_EDIT", shelfId);
         return new Shelf(shelfId, code, name, layers, warehouseId, storageType);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void deleteShelf(long id, long actor, long warehouseId) {
+        db.lockActor(actor);
+        db.requireWarehouseAccess(actor, warehouseId);
+        record ShelfState(long warehouseId, boolean deleted) {}
+        var shelf = db.one("SELECT warehouse_id,deleted FROM shelves WHERE id=? FOR UPDATE",
+                (r, n) -> new ShelfState(r.getLong(1), r.getBoolean(2)), "货架不存在", id);
+        if (shelf.warehouseId() != warehouseId) throw ApiError.conflict("货架不属于当前仓库");
+        if (shelf.deleted()) return;
+
+        // Resizing locks the shelf first. Binding, transfers and stock changes lock the slots.
+        db.jdbc.queryForList("SELECT id FROM shelf_slots WHERE shelf_id=? AND deleted=FALSE ORDER BY id FOR UPDATE", Long.class, id);
+        if (db.jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shelf_slots s LEFT JOIN inventory i ON i.slot_id=s.id
+                WHERE s.shelf_id=? AND s.deleted=FALSE
+                  AND (s.product_id IS NOT NULL OR i.slot_id IS NULL OR i.quantity<>0 OR COALESCE(i.piece_count,0)<>0)
+                """, Integer.class, id) > 0)
+            throw ApiError.conflict("货架仍有绑定商品或库存，请先清空库存并解绑全部库位");
+
+        db.jdbc.update("""
+                INSERT INTO audit_logs(operator_id,action,target_id)
+                SELECT ?, 'SLOT_DELETE', id FROM shelf_slots WHERE shelf_id=? AND deleted=FALSE
+                """, actor, id);
+        db.jdbc.update("UPDATE shelf_slots SET deleted=TRUE,active=FALSE WHERE shelf_id=? AND deleted=FALSE", id);
+        db.jdbc.update("UPDATE shelves SET deleted=TRUE WHERE id=?", id);
+        db.audit(actor, "SHELF_DELETE", id);
     }
 
     private void validateShelfStructure(Warehouses.StorageType storageType, int layers, List<Integer> cells) {

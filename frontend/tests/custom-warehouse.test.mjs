@@ -59,7 +59,7 @@ test('CatalogView supports weight products, mandatory unitWeight for count produ
   const api = moduleUrl('export class ApiError extends Error {}; export const api = (...args) => globalThis.customCatalogApi(...args); export const errorMessage = e => e.message')
   const source = read('components/CatalogView.vue').replace('</script>', 'defineExpose({ productForm, shelfForm, floorSlotCount, layerCells, editProduct, editShelf, setMeasureType, save, slotAction, confirmSlotAction, dialog });\n</script>')
   const { default: CatalogView } = await import(moduleUrl(compileScript(parse(source).descriptor, { id: 'custom-catalog-test' }).content, {
-    '../api': api, '../model': model, '../weight': weight, './FishShelfBoard.vue': stub, './AppSelect.vue': stub, './WeightInput.vue': stub, 'lucide-vue-next': lucide,
+    '../api': api, '../model': model, '../weight': weight, './FishShelfBoard.vue': stub, './LabelPrinter.vue': stub, './AppSelect.vue': stub, './WeightInput.vue': stub, 'lucide-vue-next': lucide,
   }))
   CatalogView.render = () => null
 

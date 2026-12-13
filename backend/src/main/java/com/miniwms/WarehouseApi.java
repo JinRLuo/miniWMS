@@ -147,6 +147,13 @@ class WarehouseApi {
         return catalog.saveShelf(id, form, user.id());
     }
 
+    @DeleteMapping("/shelves/{id}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    void deleteShelf(@PathVariable long id, @RequestParam(defaultValue="1") long warehouseId,
+                     @AuthenticationPrincipal Accounts.Principal user) {
+        catalog.deleteShelf(id, user.id(), warehouseId);
+    }
+
     private void requireWarehouseForm(long selected, Long submitted) {
         if (selected != Warehouses.id(submitted)) throw ApiError.conflict("资料不属于当前仓库，请重新选择");
     }

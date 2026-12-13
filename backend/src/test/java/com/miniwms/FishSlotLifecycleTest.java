@@ -145,6 +145,55 @@ class FishSlotLifecycleTest {
     }
 
     @Test
+    void deletingShelfRequiresAllSlotsToBeEmptyAndPreservesHistoryAndOldCodes() throws Exception {
+        String path = "/api/shelves/" + shelf.id();
+        String code = db.slot(slot).code(), oldToken = token(slot);
+        var initial = cells();
+        mvc.perform(delete(path).session(session).with(csrf()).param("warehouseId", "1")).andExpect(status().isConflict());
+        mvc.perform(delete(path).session(session).with(csrf()).param("warehouseId", "2")).andExpect(status().isConflict());
+        inbound("0.5", 4);
+        mvc.perform(delete(path).session(session).with(csrf()).param("warehouseId", "2")).andExpect(status().isConflict());
+        assertThat(cells()).hasSize(3);
+        assertThat(db.slot(slot).quantity()).isEqualByComparingTo("0.5");
+        stock.unbind(admin, slot, unbindForm(), 2);
+        catalog.deleteSlot(initial.get(1).id(), admin, 2);
+        long total = reports.summary(2).slots();
+        for (int attempt = 0; attempt < 2; attempt++)
+            mvc.perform(delete(path).session(session).with(csrf()).param("warehouseId", "2")).andExpect(status().isNoContent());
+        assertThat(catalog.shelves(2)).doesNotContain(shelf);
+        assertThat(cells()).isEmpty();
+        assertThat(reports.summary(2).slots()).isEqualTo(total - 2);
+        assertThat(db.jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action='SHELF_DELETE' AND target_id=?", Integer.class, shelf.id())).isOne();
+        for (var cell : initial) {
+            assertThat(db.historicalSlot(cell.id()).active()).isFalse();
+            assertThat(db.jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action='SLOT_DELETE' AND target_id=?", Integer.class, cell.id())).isOne();
+        }
+        mvc.perform(get("/api/slots/resolve/" + oldToken).session(session)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/slots/" + slot + "/qrcode").session(session)).andExpect(status().isNotFound());
+        assertThatThrownBy(() -> db.byCode(code, 2)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> catalog.saveShelf(shelf.id(), shelfForm(1, List.of(4)), admin)).hasMessageContaining("已删除");
+        mvc.perform(post("/api/shelves").session(session).with(csrf()).param("warehouseId", "2")
+                .contentType(APPLICATION_JSON).content(json.writeValueAsBytes(shelfForm(1, List.of(1)))))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/stock/movements").session(session).param("warehouseId","2").param("slotId", "" + slot))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(2));
+    }
+
+    @Test
+    void shelfDeletionChecksHiddenBalancesAndSupportsShelvesWithoutSlots() {
+        stock.unbind(admin, slot, unbindForm(), 2);
+        db.jdbc.update("UPDATE inventory SET piece_count=2 WHERE slot_id=?", slot);
+        assertThatThrownBy(() -> catalog.deleteShelf(shelf.id(), admin, 2)).hasMessageContaining("库存");
+        assertThat(cells()).hasSize(3);
+        db.jdbc.update("UPDATE inventory SET piece_count=0,quantity=1 WHERE slot_id=?", slot);
+        assertThatThrownBy(() -> catalog.deleteShelf(shelf.id(), admin, 2)).hasMessageContaining("库存");
+        db.jdbc.update("UPDATE inventory SET quantity=0 WHERE slot_id=?", slot);
+        catalog.saveShelf(shelf.id(), shelfForm(1, List.of(0)), admin);
+        catalog.deleteShelf(shelf.id(), admin, 2);
+        assertThat(catalog.shelves(2)).doesNotContain(shelf);
+    }
+
+    @Test
     void reducingCellCountsRemovesOnlyEmptyCellsAndCanLeaveALayerEmpty() {
         catalog.saveShelf(shelf.id(), shelfForm(1, List.of(1)), admin);
         assertThat(cells()).hasSize(1).extracting(WarehouseDb.Slot::id).containsExactly(slot);

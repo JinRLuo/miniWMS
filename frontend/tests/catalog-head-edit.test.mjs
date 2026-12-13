@@ -16,11 +16,11 @@ const api = moduleUrl(`export class ApiError extends Error {};
 export const api = (...args) => globalThis.catalogHeadTestApi(...args);
 export const errorMessage = error => error.message`)
 const stub = moduleUrl('export default {}')
-const source = read('components/CatalogView.vue').replace('</script>', 'defineExpose({ productForm, editProduct, save, dialog, hasProductHistory, deleteProduct, confirmProductDeletion, productDeletionReason, slotAction, confirmSlotAction, actionSlot, unbindPieces, actionNote, pendingUnbind, error, close, editShelf, layerCells });\n</script>')
+const source = read('components/CatalogView.vue').replace('</script>', 'defineExpose({ productForm, editProduct, save, dialog, hasProductHistory, deleteProduct, confirmProductDeletion, productDeletionReason, slotAction, confirmSlotAction, actionSlot, unbindPieces, actionNote, pendingUnbind, error, close, editShelf, layerCells, deleteShelf, confirmShelfDeletion, blockingSlots, inspectShelf, shelfFilter, slotState, search, visual });\n</script>')
 const { descriptor } = parse(source)
 const { default: Catalog } = await import(moduleUrl(compileScript(descriptor, { id: 'catalog-head-test' }).content, {
   '../model': moduleUrl(read('model.ts')), '../api': api, '../weight': weight,
-  './FishShelfBoard.vue': stub, './AppSelect.vue': stub, './WeightInput.vue': stub,
+  './FishShelfBoard.vue': stub, './LabelPrinter.vue': stub, './AppSelect.vue': stub, './WeightInput.vue': stub,
   'lucide-vue-next': import.meta.resolve('lucide-vue-next'),
 }))
 Catalog.render = () => null
@@ -142,6 +142,49 @@ test('product deletion requires empty stock and no bindings, and confirmation se
     assert.equal(form.dialog.open, false)
     assert.equal(changed, 1)
   } finally { app.unmount() }
+})
+
+test('shelf deletion checks all slots despite filters and clears the selected shelf on refresh', async () => {
+  const shelf = { id: 3, code: 'T01', name: '空架', layerCount: 1 }
+  const shelves = ref([shelf, { ...shelf, id: 4, code: 'T02' }])
+  const free = { id: 1, shelfId: 3, code: 'T01-1', quantity: 0, pieceCount: null, productId: null }
+  const slots = ref([free, { ...free, id: 2, code: 'T01-2', productId: 7 }, { ...free, id: 3, shelfId: 4, productId: 8 }])
+  let form, changed = 0
+  const requests = []
+  globalThis.catalogHeadTestApi = async (...args) => { requests.push(args) }
+  const app = renderer.createApp({ render: () => h(Catalog, { ref: value => { form = value }, products: [],
+    shelves: shelves.value, slots: slots.value, page: 'shelves', user: { role: 'ADMIN' }, mobile: false,
+    warehouse: { id: 1, type: 'GENERAL' }, onChanged: () => { changed++ } }) })
+  app.mount({})
+  try {
+    form.dialog = { open: false, showModal() { this.open = true }, close() { this.open = false } }
+    form.slotState = 'EMPTY'
+    form.search = 'T01-1'
+    form.deleteShelf(shelf)
+    await nextTick()
+    assert.deepEqual(form.blockingSlots.map(s => s.code), ['T01-2'])
+    await form.confirmShelfDeletion()
+    form.inspectShelf()
+    assert.equal(form.shelfFilter, 3)
+    assert.equal(form.slotState, 'ALL')
+    assert.equal(form.search, '')
+    assert.equal(form.visual, false)
+    form.deleteShelf(shelf)
+    await nextTick()
+    Object.assign(slots.value[1], { productId: null, pieceCount: 1 })
+    await form.confirmShelfDeletion()
+    Object.assign(slots.value[1], { pieceCount: 0, quantity: 1 })
+    await form.confirmShelfDeletion()
+    assert.equal(requests.length, 0)
+    slots.value[1].quantity = 0
+    await Promise.all([form.confirmShelfDeletion(), form.confirmShelfDeletion()])
+    assert.deepEqual(requests, [['/shelves/3', undefined, 'DELETE']])
+    assert.equal(changed, 1)
+    assert.equal(form.dialog.open, false)
+    shelves.value = shelves.value.slice(1)
+    await nextTick()
+    assert.equal(form.shelfFilter, '')
+  } finally { app.unmount(); delete globalThis.catalogHeadTestApi }
 })
 
 test('an unset fish price submits null and a zero price stays zero', async () => {

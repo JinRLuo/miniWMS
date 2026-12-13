@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Boxes, ChevronDown, ChevronUp, Download, Grid2X2, Info, List, Plus, Printer, QrCode, Search, X } from 'lucide-vue-next'
+import { Boxes, ChevronDown, ChevronUp, Grid2X2, Info, List, Plus, Printer, QrCode, Search, X } from 'lucide-vue-next'
 import { api, ApiError, errorMessage } from '../api'
 import FishShelfBoard from './FishShelfBoard.vue'
+import LabelPrinter from './LabelPrinter.vue'
 import AppSelect from './AppSelect.vue'
 import WeightInput from './WeightInput.vue'
 import { useWeight } from '../weight'
@@ -36,18 +37,20 @@ const busy = ref(false)
 const error = ref('')
 const actionSlot = ref<Slot>()
 const actionProduct = ref<Product>()
+const actionShelf = ref<Shelf>()
+const shelfSlots = computed(() => props.slots.filter(slot => slot.shelfId === actionShelf.value?.id))
+const blockingSlots = computed(() => shelfSlots.value.filter(slot =>
+  slot.productId != null || slot.quantity !== 0 || (slot.pieceCount ?? 0) !== 0))
 const unbindPieces = ref<number | ''>('')
 const actionNote = ref('')
 const pendingUnbind = ref<{ path: string; body: Record<string, unknown> }>()
 watch(() => busy.value || !!pendingUnbind.value, value => emit('locked', value), { flush: 'sync' })
 onBeforeUnmount(() => emit('locked', false))
-const editor = ref<'product' | 'product-delete' | 'shelf' | 'slot' | 'count' | 'unbind' | 'delete' | 'qr' | null>(null)
+const editor = ref<'product' | 'product-delete' | 'shelf' | 'shelf-delete' | 'slot' | 'count' | 'unbind' | 'delete' | 'qr' | null>(null)
 const dialog = ref<HTMLDialogElement>()
 const editId = ref<number | null>(null)
 const editCode = ref('')
 const qrSlots = ref<Slot[]>([])
-const printSheet = ref<HTMLDivElement>()
-const printing = ref(false)
 const productForm = ref({
   sku: '', name: '', barcode: '', category: '', specification: '', unit: '件',
   measureType: 'COUNT' as MeasureType, unitWeight: null as number | null | '', imageUrl: '', warningLevel: null as number | null | '',
@@ -152,6 +155,9 @@ const filteredSlots = computed(() => props.slots.filter(s =>
     (slotState.value === 'BOUND' && s.productId !== null && s.quantity === 0) ||
     (slotState.value === 'EMPTY' && s.productId === null))))
 const visibleShelves = computed(() => props.shelves.filter(s => !shelfFilter.value || s.id === shelfFilter.value))
+watch(() => props.shelves, shelves => {
+  if (shelfFilter.value && !shelves.some(s => s.id === shelfFilter.value)) shelfFilter.value = ''
+})
 watch(() => props.page, () => { search.value = variety.value = ''; shelfFilter.value = ''; lowOnly.value = false; slotState.value = 'ALL'; expanded.value = null })
 
 async function open(kind: typeof editor.value) {
@@ -159,19 +165,6 @@ async function open(kind: typeof editor.value) {
   editor.value = kind
   await nextTick()
   if (dialog.value && !dialog.value.open) dialog.value.showModal()
-}
-async function print() {
-  if (printing.value || !printSheet.value) return
-  printing.value = true
-  error.value = ''
-  try {
-    await Promise.all([...printSheet.value.querySelectorAll('img')].map(image => image.decode()))
-    window.print()
-  } catch {
-    error.value = '二维码加载失败，请重新打开标签后再打印。'
-  } finally {
-    printing.value = false
-  }
 }
 function close() { if (!busy.value && !pendingUnbind.value) dialog.value?.close() }
 function editProduct(p?: Product) {
@@ -191,12 +184,31 @@ function deleteProduct(product: Product) {
   actionProduct.value = { ...product }
   void open('product-delete')
 }
-async function confirmProductDeletion() {
-  if (busy.value || !actionProduct.value) return
+function confirmProductDeletion() {
+  if (editor.value === 'product-delete' && actionProduct.value) return submitDeletion('/products/' + actionProduct.value.id)
+}
+function deleteShelf(shelf: Shelf) {
+  actionShelf.value = shelf
+  void open('shelf-delete')
+}
+function inspectShelf() {
+  if (!actionShelf.value) return
+  shelfFilter.value = actionShelf.value.id
+  slotState.value = 'ALL'
+  search.value = ''
+  visual.value = false
+  close()
+}
+function confirmShelfDeletion() {
+  if (editor.value !== 'shelf-delete' || !actionShelf.value || blockingSlots.value.length) return
+  return submitDeletion('/shelves/' + actionShelf.value.id)
+}
+async function submitDeletion(path: string) {
+  if (!admin.value || busy.value) return
   busy.value = true
   error.value = ''
   try {
-    await api('/products/' + actionProduct.value.id, undefined, 'DELETE')
+    await api(path, undefined, 'DELETE')
     dialog.value?.close()
     emit('changed')
   } catch (e) {
@@ -278,7 +290,7 @@ function printLabels(slots: Slot[]) {
   void open('qr')
 }
 async function save() {
-  if (busy.value || !editor.value || ['qr', 'unbind', 'delete', 'product-delete'].includes(editor.value)) return
+  if (busy.value || !editor.value || ['qr', 'unbind', 'delete', 'product-delete', 'shelf-delete'].includes(editor.value)) return
   busy.value = true
   error.value = ''
   const path = editor.value === 'product' ? '/products' : editor.value === 'shelf' ? '/shelves' : '/slots'
@@ -388,13 +400,14 @@ async function save() {
     </div>
     <FishShelfBoard v-else-if="page === 'shelves' && visual" :shelves="visibleShelves" :slots="slots"
       :matching-slots="filteredSlots" :filtering="!!search.trim() || slotState !== 'ALL'" :admin="admin" :warehouse="warehouse"
-      @edit-shelf="editShelf" @edit-slot="editSlot" @count="countSlot" @unbind="slot => slotAction(slot, 'unbind')" @delete="slot => slotAction(slot, 'delete')" @print="printLabels" @history="code => $emit('history', code)" @stock="(id, mode) => $emit('stock', id, mode)" />
+      @edit-shelf="editShelf" @delete-shelf="deleteShelf" @edit-slot="editSlot" @count="countSlot" @unbind="slot => slotAction(slot, 'unbind')" @delete="slot => slotAction(slot, 'delete')" @print="printLabels" @history="code => $emit('history', code)" @stock="(id, mode) => $emit('stock', id, mode)" />
     <div v-else class="table-scroll">
       <div v-if="page === 'shelves' && visibleShelves.length" class="shelf-strip">
         <div v-for="s in visibleShelves" :key="s.id">
           <strong>{{ s.code }}</strong>
           <span>{{ s.name }} · {{ storageTypeLabel[s.storageType ?? defaultStorage] }} · {{ slots.filter(slot => slot.shelfId === s.id).length }} 位</span>
           <button v-if="admin" class="text-button" @click="editShelf(s)">编辑</button>
+          <button v-if="admin" class="text-button shelf-delete" :aria-label="'删除' + s.name" @click="deleteShelf(s)">删除</button>
         </div>
       </div>
       <table v-if="filteredSlots.length" role="table">
@@ -422,20 +435,29 @@ async function save() {
 
   <dialog ref="dialog" :class="{ 'qr-dialog': editor === 'qr' }" @close="editor = null" @cancel="event => { if (busy || pendingUnbind) event.preventDefault() }">
     <div class="dialog-head">
-      <h2>{{ editor === 'product' ? (editId ? (fish ? '编辑鱼胶规格' : '编辑商品') : (fish ? '新增鱼胶规格' : '新增商品')) : editor === 'product-delete' ? (fish ? '删除鱼胶规格' : '删除商品') : editor === 'shelf' ? (editId ? '编辑货架 / 区域' : '新增货架 / 区域') : editor === 'unbind' ? '解绑商品 · ' + editCode : editor === 'delete' ? '删除空位 · ' + editCode : editor === 'count' ? '盘点个数 · ' + editCode : editor === 'slot' ? '绑定商品 · ' + editCode : '库位二维码标签' }}</h2>
+      <h2 v-if="editor === 'shelf-delete'">删除货架 / 区域</h2>
+      <h2 v-else>{{ editor === 'product' ? (editId ? (fish ? '编辑鱼胶规格' : '编辑商品') : (fish ? '新增鱼胶规格' : '新增商品')) : editor === 'product-delete' ? (fish ? '删除鱼胶规格' : '删除商品') : editor === 'shelf' ? (editId ? '编辑货架 / 区域' : '新增货架 / 区域') : editor === 'unbind' ? '解绑商品 · ' + editCode : editor === 'delete' ? '删除空位 · ' + editCode : editor === 'count' ? '盘点个数 · ' + editCode : editor === 'slot' ? '绑定商品 · ' + editCode : '库位二维码标签' }}</h2>
       <button class="icon-button" aria-label="关闭" :disabled="busy || !!pendingUnbind" @click="close"><X :size="20" /></button>
     </div>
-    <template v-if="editor === 'qr'">
-      <div class="label-grid">
-        <article v-for="slot in qrSlots" :key="slot.id" class="qr-label">
-          <img :src="'/api/slots/' + slot.id + '/qrcode'" :alt="slot.code + ' 二维码'">
-          <strong class="code">{{ slot.code }}</strong>
-          <a class="text-button qr-download" :href="'/api/slots/' + slot.id + '/qrcode'" :download="slot.code + '.png'"><Download :size="15" /> 下载</a>
-        </article>
+    <LabelPrinter v-if="editor === 'qr'" :slots="qrSlots" @close="close" />
+    <form v-else-if="editor === 'shelf-delete'" class="form-stack dialog-form" @submit.prevent="confirmShelfDeletion">
+      <strong class="break">{{ actionShelf?.code }} · {{ actionShelf?.name }}</strong>
+      <template v-if="blockingSlots.length">
+        <p class="error" role="alert">暂时无法删除。还有 {{ blockingSlots.length }} 个库位已绑定商品或有库存。</p>
+        <p class="code break">{{ blockingSlots.slice(0, 6).map(slot => slot.code).join('、') }}{{ blockingSlots.length > 6 ? ' 等' : '' }}</p>
+        <p class="muted">请先核对库存并解绑商品。解绑会将该库位的剩余库存全部出库。</p>
+      </template>
+      <template v-else>
+        <p>确认删除整个货架或区域及其全部 <strong>{{ shelfSlots.length }}</strong> 个库位？原二维码将失效，编号无法重复使用。</p>
+        <p class="muted">历史出入库和移库记录会保留。删除后无法恢复。</p>
+      </template>
+      <p v-if="error && !blockingSlots.length" class="error" role="alert">{{ error }}</p>
+      <div class="dialog-foot">
+        <button type="button" class="secondary" :disabled="busy" @click="close">取消</button>
+        <button v-if="blockingSlots.length" type="button" class="primary" :disabled="busy" @click="inspectShelf">查看库位</button>
+        <button v-else class="primary shelf-delete" :disabled="busy">{{ busy ? '删除中…' : '确认删除' }}</button>
       </div>
-      <p v-if="error" class="error panel-message" role="alert">{{ error }}</p>
-      <div class="dialog-foot"><button class="secondary" @click="close">关闭</button><button class="primary" :disabled="printing" @click="print"><Printer :size="17" /> {{ printing ? '正在准备…' : '打印标签' }}</button></div>
-    </template>
+    </form>
     <form v-else-if="editor === 'product-delete'" class="form-stack dialog-form" @submit.prevent="confirmProductDeletion">
       <p>确认删除 <strong>{{ actionProduct?.name }}</strong>？仅可删除库存为空且已解绑全部库位的{{ fish ? '鱼胶规格' : '商品' }}。</p>
       <p class="muted">删除后不再显示在商品列表和库存查询中，之前的出入库记录、移库记录和报表仍会保留。</p>
@@ -549,12 +571,4 @@ async function save() {
       <div class="dialog-foot"><button type="button" class="secondary" :disabled="busy || !!pendingUnbind" @click="close">取消</button><button class="primary" :disabled="busy">{{ busy ? '保存中…' : '保存' }}</button></div>
     </form>
   </dialog>
-  <Teleport to="body">
-    <div v-if="editor === 'qr'" ref="printSheet" class="qr-print-sheet" aria-hidden="true">
-      <article v-for="slot in qrSlots" :key="slot.id" class="qr-print-page">
-        <img :src="'/api/slots/' + slot.id + '/qrcode'" alt="">
-        <strong>{{ slot.code }}</strong>
-      </article>
-    </div>
-  </Teleport>
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { ArrowDownLeft, ArrowUpRight, Boxes, ClipboardList, Pencil, Printer, QrCode, X } from 'lucide-vue-next'
+import { ArrowDownLeft, ArrowUpRight, Boxes, ClipboardList, Pencil, Printer, QrCode, Trash2, X } from 'lucide-vue-next'
 import { convertedWeight, decimal, isWeightItem, pieceText, storageSlotLabel, storageTypeLabel, warehouseDashboardUnit, type MeasureType, type Shelf, type Slot, type StorageType, type Warehouse } from '../model'
 import { useWeight } from '../weight'
 
@@ -10,7 +10,7 @@ const props = defineProps<{
   shelves: Shelf[]; slots: Slot[]; matchingSlots: Slot[]; filtering: boolean; admin: boolean; warehouse?: Warehouse
 }>()
 const emit = defineEmits<{
-  editShelf: [shelf: Shelf]; editSlot: [slot: Slot]; count: [slot: Slot]; unbind: [slot: Slot]; delete: [slot: Slot]; print: [slots: Slot[]]
+  editShelf: [shelf: Shelf]; deleteShelf: [shelf: Shelf]; editSlot: [slot: Slot]; count: [slot: Slot]; unbind: [slot: Slot]; delete: [slot: Slot]; print: [slots: Slot[]]
   history: [code: string]; stock: [slotId: number, mode: 'IN' | 'OUT']
 }>()
 
@@ -131,12 +131,15 @@ function stockSelected(mode: 'IN' | 'OUT') { if (selected.value) { close(); emit
     <div v-if="racks.length" class="rack-board-grid">
       <article v-for="rack in racks" :key="rack.shelf.id" :class="['rack-card', 'rack-type-' + rack.type.toLowerCase()]" :aria-label="rack.shelf.name">
         <header class="rack-card-header">
-          <h3>{{ rack.shelf.name }}</h3>
-          <span class="rack-code">{{ rack.shelf.code }}</span>
+          <div class="rack-identity">
+            <h3 :title="rack.shelf.name">{{ rack.shelf.name }}</h3>
+            <span class="rack-code" :title="rack.shelf.code">{{ rack.shelf.code }}</span>
+          </div>
           <span class="rack-type-pill">{{ rack.typeLabel }}</span>
           <div v-if="admin" class="rack-card-actions">
             <button class="icon-button" :aria-label="'编辑' + rack.shelf.name" title="编辑货架 / 区域" @click="$emit('editShelf', rack.shelf)"><Pencil :size="14" /></button>
             <button class="icon-button" :aria-label="'打印' + rack.shelf.name + '标签'" title="打印本区标签" @click="$emit('print', rack.slots)"><Printer :size="15" /></button>
+            <button class="icon-button shelf-delete" :aria-label="'删除' + rack.shelf.name" title="删除货架 / 区域" @click="$emit('deleteShelf', rack.shelf)"><Trash2 :size="15" /></button>
           </div>
         </header>
 
@@ -288,10 +291,13 @@ function stockSelected(mode: 'IN' | 'OUT') { if (selected.value) { close(); emit
 .rack-card { min-width: 0; overflow: hidden; border: 1px solid #d8e4dc; border-radius: 10px; background: #fff; }
 .rack-card-header { min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px 10px; min-height: 35px; background: #f5f8f6; border-bottom: 1px solid #e4ece6; }
 .rack-card-header h3 { min-width: 0; font-size: 14px; font-weight: 740; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rack-code { color: #6e8074; font-size: 10px; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.rack-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 6px; min-width: 0; }
+.rack-code { overflow: hidden; text-overflow: ellipsis; color: #6e8074; font-size: 10px; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .rack-type-pill { font-size: 10px; padding: 1px 6px; border-radius: 99px; background: #e8f2ec; color: #2b624d; flex-shrink: 0; }
 .rack-card-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .rack-card-actions .icon-button { width: 26px; height: 25px; color: #6c8374; border-radius: 5px; }
+.rack-card-actions .shelf-delete { color: #ae3d2b; }
+.rack-card-actions .shelf-delete:hover { background: #fff0eb; }
 .rack-card-layers { display: grid; gap: 5px; padding: 9px 10px; }
 .rack-card-layer { min-width: 0; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 5px; }
 .rack-card-layer.single-layer { grid-template-columns: minmax(0, 1fr); }
