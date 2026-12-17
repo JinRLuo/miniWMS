@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from 'vue'
-import { Archive, ArrowDownUp, BarChart3, Boxes, Building2, ChevronRight, ClipboardList, LayoutDashboard, LogOut, ScanLine, Settings as SettingsIcon, Warehouse, Users as UserIcon } from 'lucide-vue-next'
+import { Archive, ArrowDownUp, BarChart3, Boxes, Building2, ChevronRight, ClipboardList, LayoutDashboard, LogOut, Palette, ScanLine, Settings as SettingsIcon, Warehouse, Users as UserIcon } from 'lucide-vue-next'
 import { api, ApiError, errorMessage, setWarehouse } from './api'
 import { storageTypeLabel, warehouseStorageType, type Account, type Product, type ProductChoice, type Shelf, type Slot, type SlotChoice, type OperatorChoice, type StockWorkspace, type Summary, type Warehouse as WarehouseInfo } from './model'
 import DemoWarehouse from './components/DemoWarehouse.vue'
@@ -11,6 +11,8 @@ import History from './components/History.vue'
 import Reports from './components/Reports.vue'
 import Users from './components/Users.vue'
 import WarehousesView from './components/Warehouses.vue'
+import BrandingSettings from './components/BrandingSettings.vue'
+import { useBranding } from './branding'
 import Settings from './components/Settings.vue'
 import WeChatLogin from './components/WeChatLogin.vue'
 import EmployeeName from './components/EmployeeName.vue'
@@ -18,6 +20,7 @@ import AppSelect from './components/AppSelect.vue'
 import { weightUnitKey, type Preferences } from './weight'
 import { showTransfers } from './features'
 
+const { branding, brandingReady, brandingError, logo, logoFailed, refreshBranding, saveBranding } = useBranding()
 const warehouses = ref<WarehouseInfo[]>([])
 const warehouseAccessLoaded = ref(false)
 const warehouseId = ref(2)
@@ -39,9 +42,10 @@ const navItems = [
   { id: 'reports', name: '统计报表', icon: BarChart3 },
   { id: 'warehouses', name: '仓库管理', icon: Building2 },
   { id: 'users', name: '账号管理', icon: UserIcon },
+  { id: 'branding', name: '软件设置', icon: Palette },
   { id: 'settings', name: '个人设置', icon: SettingsIcon },
 ]
-const mobileItems = [navItems[0], navItems[4], navItems[3], navItems[5], navItems[9]]
+const mobileItems = ['dashboard', 'operations', 'inventory', 'history', 'settings'].map(id => navItems.find(item => item.id === id)!)
 const mobile = ref(false)
 const page = ref('dashboard')
 const token = ref<string | null>(null)
@@ -78,8 +82,9 @@ let recoveringAccess = false
 const title = computed(() => fish.value && page.value === 'products' ? '鱼胶规格' : navItems.find(item => item.id === page.value)?.name ?? '工作台')
 const isAdmin = computed(() => user.value?.role === 'ADMIN')
 const operatorPages = new Set(['dashboard', 'operations', 'history', 'settings'])
+const globalPages = new Set(['settings', 'users', 'warehouses', 'branding'])
 const allowedPage = (id: string) => (isAdmin.value || operatorPages.has(id)) &&
-  (!warehouseAccessLoaded.value || warehouses.value.length > 0 || id === 'settings' || id === 'users' || id === 'warehouses')
+  (!warehouseAccessLoaded.value || warehouses.value.length > 0 || globalPages.has(id))
 const navigation = computed(() => navItems.filter(item => allowedPage(item.id)))
 const mobileNavigation = computed(() => mobileItems.filter(item => allowedPage(item.id)))
 
@@ -416,10 +421,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="opening" class="splash"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span><p role="status">正在打开工作台…</p></div>
+  <div v-if="opening" class="splash"><span class="brand-icon"><img class="brand-logo" :src="logo" :alt="branding.name" @error="logoFailed"></span><p role="status">正在打开工作台…</p></div>
   <main v-else-if="!user" class="login-page">
     <section class="login-brand">
-      <div class="brand"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span><strong>小满仓库助手</strong></div>
+      <div class="brand"><span class="brand-icon"><img class="brand-logo" :src="logo" :alt="branding.name" @error="logoFailed"></span><strong>{{ branding.name }}</strong></div>
       <div><h1>多仓库存<br>工作台</h1><p>零食、鱼胶，各仓库存清晰有数</p></div>
       <div class="hero-graphic" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </section>
@@ -434,7 +439,7 @@ onBeforeUnmount(() => {
   </main>
   <main v-else-if="!user.employeeNameSet" class="onboarding-page">
     <div class="onboarding-card">
-      <div class="brand"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span><strong>小满仓库助手</strong></div>
+      <div class="brand"><span class="brand-icon"><img class="brand-logo" :src="logo" :alt="branding.name" @error="logoFailed"></span><strong>{{ branding.name }}</strong></div>
       <h1>设置员工姓名</h1>
       <p class="muted">首次登录请填写员工姓名，用于显示出入库操作人。</p>
       <EmployeeName :account="user" first-time @saved="employeeNameSaved" />
@@ -442,13 +447,14 @@ onBeforeUnmount(() => {
       <button class="text-button" :disabled="busy" @click="logout">退出当前账号</button>
     </div>
   </main>
-  <main v-else-if="user.approved === false || (warehouseAccessLoaded && !warehouses.length && !['users', 'settings', 'warehouses'].includes(page))" class="page demo-page">
+  <main v-else-if="user.approved === false || (warehouseAccessLoaded && !warehouses.length && !globalPages.has(page))" class="page demo-page">
     <div class="panel dashboard-actions">
       <div><h2>正式仓库授权</h2><p>将账号编号 #{{ user.id }} 告知管理员。获得授权后，刷新即可进入正式仓库。</p></div>
       <div class="toolbar-end">
         <button class="primary" :disabled="busy" @click="refreshApproval">{{ busy ? '刷新中…' : '刷新授权状态' }}</button>
         <a v-if="isAdmin && user.approved" class="text-button" href="/admin/warehouses">管理仓库</a>
         <a v-if="isAdmin && user.approved" class="text-button" href="/admin/users">管理账号授权</a>
+        <a v-if="isAdmin && user.approved && !mobile" class="text-button" href="/admin/branding">软件设置</a>
         <button class="text-button" @click="logout">退出当前账号</button>
       </div>
     </div>
@@ -457,8 +463,8 @@ onBeforeUnmount(() => {
   </main>
   <div v-else :class="['app-shell', { 'mobile-shell': mobile }]">
     <aside v-if="!mobile" class="sidebar">
-      <a class="brand" href="/admin" @click.prevent="navigate('dashboard')"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>
-        <span><strong>小满仓库助手</strong><small>多仓库存管理</small></span></a>
+      <a class="brand" :title="branding.name" href="/admin" @click.prevent="navigate('dashboard')"><span class="brand-icon"><img class="brand-logo" :src="logo" :alt="branding.name" @error="logoFailed"></span>
+        <span><strong>{{ branding.name }}</strong><small>多仓库存管理</small></span></a>
       <div v-if="warehouses.length > 1" class="warehouse-switch">
         <span class="warehouse-switch-label"><Warehouse :size="14" aria-hidden="true" />当前仓库</span>
         <AppSelect :model-value="warehouseId" label="切换仓库" :disabled="stockLocked"
@@ -471,8 +477,8 @@ onBeforeUnmount(() => {
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <template v-if="mobile"><a class="brand mobile-brand" href="/m" @click.prevent="navigate('dashboard')"><span class="brand-icon"><img class="brand-logo" src="/brand-logo.png" alt="小满仓库助手"></span>小满仓库助手</a></template>
-        <div v-else class="breadcrumb"><span>{{ warehouses.length ? warehouse.name : '账号管理' }}</span><ChevronRight :size="15" /><strong>{{ title }}</strong></div>
+        <template v-if="mobile"><a class="brand mobile-brand" :title="branding.name" href="/m" @click.prevent="navigate('dashboard')"><span class="brand-icon"><img class="brand-logo" :src="logo" :alt="branding.name" @error="logoFailed"></span><strong>{{ branding.name }}</strong></a></template>
+        <div v-else class="breadcrumb"><span>{{ page === 'branding' ? '系统管理' : warehouses.length ? warehouse.name : '账号管理' }}</span><ChevronRight :size="15" /><strong>{{ title }}</strong></div>
         <div class="profile"><span class="avatar">{{ user.displayName.slice(0, 1) }}</span>
           <span class="profile-name"><strong>{{ user.displayName }}</strong><small>{{ user.role === 'ADMIN' ? '管理员' : '仓库操作员' }}</small></span>
           <button class="icon-button" title="个人设置" aria-label="个人设置" @click="navigate('settings')"><SettingsIcon :size="19" /></button>
@@ -491,6 +497,11 @@ onBeforeUnmount(() => {
         <p v-else-if="dataError" class="error" role="alert">{{ dataError }} <button class="text-button" @click="retryData">重试</button></p>
         <WarehousesView v-if="page === 'warehouses' && isAdmin" :current-user-id="user.id" :current-warehouse-id="warehouseId" @changed="refreshApproval" @enter="switchWarehouse" />
         <Users v-else-if="page === 'users' && isAdmin" :current-user-id="user.id" @changed="refreshApproval" />
+        <template v-else-if="page === 'branding' && isAdmin && !mobile">
+          <BrandingSettings v-if="brandingReady" :branding="branding" :logo="logo" :save="saveBranding" />
+          <p v-else-if="brandingError" class="error" role="alert">{{ brandingError }} <button class="text-button" @click="refreshBranding">重试</button></p>
+          <p v-else class="empty" role="status">正在读取软件设置…</p>
+        </template>
         <Settings v-else-if="page === 'settings'" :preferences="preferences" :account="user" @saved="preferences = $event" @account-saved="user = $event" />
         <p v-else-if="!workspaceReady && !dataError" class="empty" role="status">正在读取仓库数据…</p>
         <template v-if="workspaceReady">
@@ -498,7 +509,7 @@ onBeforeUnmount(() => {
             <Dashboard v-if="page === 'dashboard'" :summary="summary" :restricted="!isAdmin" :today="workspaceInfo.today" :zone="workspaceInfo.zone" :mobile="mobile" :warehouse="warehouse" @navigate="navigate" @low-stock="openLowStock" @action="action" />
           </KeepAlive>
           <KeepAlive :max="1">
-            <StockForm v-if="page === 'operations'" :key="operationKey" :slots="slots" :products="products" :warehouse="warehouse"
+            <StockForm v-if="page === 'operations'" :key="operationKey" :app-name="branding.name" :slots="slots" :products="products" :warehouse="warehouse"
               :mobile="mobile" :initial-slot-id="initialSlotId" :initial-mode="preset" :token="token" :stock-needs-refresh="stockNeedsRefresh" :checking-stock="checkingStock || !!dataError"
               @saved="refreshAfterStockSave" @reload="refresh" @locked="stockLocked = $event" />
           </KeepAlive>

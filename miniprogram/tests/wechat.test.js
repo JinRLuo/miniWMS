@@ -8,6 +8,10 @@ beforeEach(() => {
   user = { id: 5, displayName: '微信用户5', role: 'OPERATOR', approved: false, active: true, wechatBound: true }
   storage = mockWx(options => {
     const path = new URL(options.url).pathname
+    if (path === '/api/branding') {
+      options.success({ statusCode: 200, data: { name: '小满库存助手', logoUrl: null } })
+      return
+    }
     calls.push({ path, body: options.data })
     let data
     if (path.endsWith('/auth/me') && !authenticated) { options.success({ statusCode: 401, data: { message: '请先登录' } }); return }

@@ -1,4 +1,5 @@
 const { api, restoreSession, clearSession, setWarehouse, onExpired, onPending, onWarehouseDenied } = require('./utils/api')
+const { refreshBranding } = require('./utils/branding')
 const { entryToken } = require('./utils/model')
 const { baseUrl } = require('./config')
 const pendingStore = require('./utils/pending')
@@ -20,6 +21,7 @@ App({
     onWarehouseDenied(() => this.openPending(false))
   },
   onShow(options) {
+    refreshBranding()
     if (!this._initializing) this._ready = null
     if (options && options.path === 'pages/web-login/index') {
       const query = options.query || {}

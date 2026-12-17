@@ -38,14 +38,15 @@ export class ApiError extends Error { constructor(status, message, code) { super
 export const errorMessage = error => error.message
 export const setWarehouse = id => { globalThis.pcWorkbenchWarehouse = id }`)
 const appSource = read('App.vue').replace('</script>', `defineExpose({
+  branding, logo, brandingReady, brandingError, refreshBranding, saveBranding, navigation, mobileNavigation,
   user, warehouses, warehouseId, workspaceReady, page, products, shelves, slots, summary,
   checkingStock, stockNeedsRefresh, stockLocked, lowStockRequest, historySlot, historyRequest, dataError,
   navigate, openLowStock, openHistory, action, switchWarehouse, locationChanged, refreshAfterStockSave,
 });\n</script>`)
 const appReplacements = {
-  './api': appApi, './model': model, './weight': weight, './features': moduleUrl('export const showTransfers = false'), 'lucide-vue-next': lucide,
+  './api': appApi, './branding': moduleUrl(read('branding.ts'), { './api': appApi }), './model': model, './weight': weight, './features': moduleUrl('export const showTransfers = false'), 'lucide-vue-next': lucide,
 }
-for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Warehouses', 'Settings', 'WeChatLogin', 'EmployeeName'])
+for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Warehouses', 'BrandingSettings', 'Settings', 'WeChatLogin', 'EmployeeName'])
   appReplacements['./components/' + name + '.vue'] = stub
 const { default: Workspace } = await import(moduleUrl(compileScript(parse(appSource).descriptor, { id: 'pc-app-test' }).content, appReplacements))
 Workspace.render = () => null
@@ -80,12 +81,85 @@ function mountWorkspace(t, path, request) {
   return component
 }
 
+test('public branding loads before login and refreshes the document and icons on focus', async t => {
+  const meta = {}, link = {}
+  globalThis.document = { querySelectorAll: selector => selector.startsWith('meta') ? [meta] : [link] }
+  t.after(() => { delete globalThis.document })
+  let result = { name: '南海商行', logoUrl: '/api/branding/logo.png?v=abc' }
+  const component = mountWorkspace(t, '/admin', async path => {
+    if (path === '/branding') return result
+    throw new Error('not logged in')
+  })
+  await tick()
+  assert.equal(component.user, undefined)
+  assert.deepEqual(component.branding, result)
+  assert.equal(document.title, '南海商行 · 仓储工作台')
+  assert.equal(meta.content, result.name)
+  assert.equal(link.href, result.logoUrl)
+  result = { name: '小满库存助手', logoUrl: null }
+  window.dispatchEvent(new Event('focus'))
+  await tick()
+  assert.equal(component.logo, '/brand-logo.png')
+  assert.equal(link.href, component.logo)
+  assert.equal(meta.content, result.name)
+})
+
+test('only desktop administrators can open software settings, including without a warehouse', async t => {
+  const component = mountWorkspace(t, '/admin/branding', async path => {
+    if (path === '/branding') throw new Error('offline')
+    if (path === '/auth/me') return { id: 1, role: 'ADMIN', approved: true, employeeNameSet: true }
+    if (path === '/warehouses') return []
+    if (path === '/auth/preferences') return { weightUnit: 'JIN' }
+    assert.fail('Unexpected request: ' + path)
+  })
+  await tick()
+  assert.equal(component.page, 'branding')
+  assert.equal(component.brandingReady, false)
+  assert.equal(component.brandingError, 'offline')
+  assert.equal(component.branding.name, '小满库存助手')
+  assert.ok(component.navigation.some(item => item.id === 'branding'))
+  assert.ok(!component.mobileNavigation.some(item => item.id === 'branding'))
+  component.user.role = 'OPERATOR'
+  assert.ok(!component.navigation.some(item => item.id === 'branding'))
+})
+
+test('saving branding updates the workspace immediately and ignores older public responses', async t => {
+  globalThis.document = { querySelectorAll: () => [] }
+  t.after(() => { delete globalThis.document })
+  const saved = { name: '海味馆', logoUrl: '/api/branding/logo.png?v=123' }
+  const update = { name: saved.name, logoPng: 'abc', removeLogo: false }
+  let resolveRefresh
+  const component = mountWorkspace(t, '/admin/branding', async (path, body, method) => {
+    if (path === '/branding') return { name: '小满库存助手', logoUrl: null }
+    if (path === '/auth/me') return { id: 1, role: 'ADMIN', approved: true, employeeNameSet: true }
+    if (path === '/warehouses') return []
+    if (path === '/auth/preferences') return { weightUnit: 'JIN' }
+    assert.equal(path, '/admin/branding')
+    assert.equal(method, 'PUT')
+    assert.deepEqual(body, update)
+    return saved
+  })
+  await tick()
+  assert.equal(component.brandingReady, true)
+  const api = globalThis.pcWorkbenchAppApi
+  globalThis.pcWorkbenchAppApi = (path, ...args) => path === '/branding'
+    ? new Promise(resolve => { resolveRefresh = resolve }) : api(path, ...args)
+  const refresh = component.refreshBranding()
+  await component.saveBranding(update)
+  assert.deepEqual(component.branding, saved)
+  resolveRefresh({ name: '小满库存助手', logoUrl: null })
+  await refresh
+  assert.equal(component.logo, saved.logoUrl)
+  assert.equal(document.title, '海味馆 · 仓储工作台')
+})
+
 test('admin tab navigation fetches only destination-specific endpoints and checks fresh stock for operations', async t => {
   const requests = []
   let holdSlots
   let account = { id: 1, displayName: '管理员', role: 'ADMIN', approved: true, employeeNameSet: true, warehouseIds: [1, 2] }
   const component = mountWorkspace(t, '/admin?warehouse=2', async path => {
     requests.push(path)
+    if (path === '/branding') return { name: '小满库存助手', logoUrl: null }
     if (path === '/auth/me') return { ...account }
     if (path === '/warehouses') return [{ id: 1, name: '零食仓库', type: 'GENERAL' }, { id: 2, name: '鱼胶仓库', type: 'FISH_MAW' }]
       .filter(w => account.warehouseIds.includes(w.id))
@@ -161,6 +235,7 @@ test('operator tab navigation refreshes context and slots with one stock request
   let qty = 5
   const component = mountWorkspace(t, '/admin?warehouse=2', async path => {
     requests.push(path)
+    if (path === '/branding') return { name: '小满库存助手', logoUrl: null }
     if (path === '/auth/me') return { id: 2, displayName: '员工', role: 'OPERATOR', approved: true, employeeNameSet: true, warehouseIds: [2] }
     if (path === '/warehouses') return [{ id: 2, name: '鱼胶仓库', type: 'FISH_MAW' }]
     if (path === '/auth/preferences') return { weightUnit: 'JIN' }
@@ -383,7 +458,7 @@ test('operations checkingStock blocks submit, and rebound or deleted slots clear
   const app = renderer.createApp({
     render: () => h(StockForm, {
       ref: value => { form = value }, slots: slots.value, products: [], mobile: false,
-      initialMode: 'IN', token: null, warehouse: { id: 2, type: 'FISH_MAW' }, checkingStock: checkingStock.value,
+      appName: '测试商家', initialMode: 'IN', token: null, warehouse: { id: 2, type: 'FISH_MAW' }, checkingStock: checkingStock.value,
     }),
   })
   app.mount({})

@@ -20,7 +20,7 @@ async function csrfToken() {
 }
 
 export async function api<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
-  if (!path.startsWith('/auth/') && !path.startsWith('/admin/') && path !== '/warehouses') path += (path.includes('?') ? '&' : '?') + 'warehouseId=' + warehouseId
+  if (!path.startsWith('/auth/') && !path.startsWith('/admin/') && path !== '/warehouses' && path !== '/branding') path += (path.includes('?') ? '&' : '?') + 'warehouseId=' + warehouseId
   const headers = new Headers({ Accept: 'application/json' })
   let encoded: BodyInit | undefined
   if (method !== 'GET') headers.set('X-XSRF-TOKEN', await csrfToken())
@@ -39,7 +39,7 @@ export async function api<T>(path: string, body?: unknown, method = body === und
   } finally { window.clearTimeout(timer) }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
-    if (response.status === 401 && path !== '/auth/me') {
+    if (response.status === 401 && path !== '/auth/me' && path !== '/branding') {
       window.dispatchEvent(new Event('wms:session-expired'))
     }
     if (response.status === 403 && data.code === 'ACCOUNT_PENDING') window.dispatchEvent(new Event('wms:account-pending'))

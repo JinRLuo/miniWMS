@@ -1,9 +1,12 @@
+const { getBranding, showBranding, logoFailed } = require('../../utils/branding')
 const { api } = require('../../utils/api')
 const { guard, shareAppEntry } = require('../../utils/page')
 Page({
   onShareAppMessage: shareAppEntry,
-  data: { loading: true, error: '', busy: false, user: null, unit: 'JIN', saved: false, displayName: '', nameBusy: false, nameError: '', nameSaved: false },
+  logoFailed,
+  data: { brand: getBranding(), loading: true, error: '', busy: false, user: null, unit: 'JIN', saved: false, displayName: '', nameBusy: false, nameError: '', nameSaved: false },
   async onShow() {
+    showBranding(this)
     const app = await guard(this)
     if (app) this.setData({ loading: false, user: app.user, unit: app.preferences.weightUnit, displayName: app.user.displayName || '', nameSaved: false })
   },

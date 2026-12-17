@@ -49,6 +49,7 @@ class Security {
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/login", "/api/auth/password").denyAll()
+                        .requestMatchers(HttpMethod.GET, "/api/branding", "/api/branding/logo.png").permitAll()
                         .requestMatchers("/api/auth/csrf", "/api/auth/wechat/login", "/error").permitAll()
                         .requestMatchers("/api/auth/wechat/web/start", "/api/auth/wechat/web/status", "/api/auth/wechat/web/complete").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/wechat/demo-warehouse").authenticated()
@@ -97,7 +98,8 @@ class Security {
                                         UsernamePasswordAuthenticationToken.authenticated(current, null, current.getAuthorities()));
                                 String path = req.getRequestURI().substring(req.getContextPath().length());
                                 if (WEB.equals(channel) && !current.employeeNameSet()
-                                        && !java.util.Set.of("/api/auth/me", "/api/auth/profile", "/api/auth/csrf").contains(path)) {
+                                        && !java.util.Set.of("/api/auth/me", "/api/auth/profile", "/api/auth/csrf",
+                                                "/api/branding", "/api/branding/logo.png").contains(path)) {
                                     res.setStatus(403); res.setCharacterEncoding(StandardCharsets.UTF_8.name());
                                     res.setContentType("application/json");
                                     res.getWriter().write("{\"code\":\"EMPLOYEE_NAME_REQUIRED\",\"message\":\"请先设置员工姓名\"}");

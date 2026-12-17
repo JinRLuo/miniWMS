@@ -1,14 +1,16 @@
+const { getBranding, showBranding, logoFailed } = require('../../utils/branding')
 const { api } = require('../../utils/api')
 const { shareAppEntry } = require('../../utils/page')
 
 Page({
   onShareAppMessage: shareAppEntry,
-  data: { loading: true, busy: false, error: '', verificationCode: '', account: '', pending: false, done: false, cancelled: false },
+  logoFailed,
+  data: { brand: getBranding(), loading: true, busy: false, error: '', verificationCode: '', account: '', pending: false, done: false, cancelled: false },
   onLoad(query) {
     try { this._ticket = decodeURIComponent(query.scene || query.ticket || '') } catch (_) { this._ticket = '' }
     if (/^[0-9a-f]{32}$/.test(this._ticket)) getApp().webLoginTicket = this._ticket
   },
-  onShow() { return this.load() },
+  onShow() { showBranding(this); return this.load() },
   async load() {
     const app = getApp()
     const ticket = app.webLoginTicket || this._ticket

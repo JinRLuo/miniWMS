@@ -1,3 +1,4 @@
+const { refreshBranding, showBranding } = require('../../utils/branding')
 const { api, query } = require('../../utils/api')
 const { guard, openHistory, shareAppEntry } = require('../../utils/page')
 const { movement } = require('../../utils/model')
@@ -20,8 +21,12 @@ Page({
     this._reportVersion = (this._reportVersion || 0) + 1
     this.setData(initialData())
   },
-  onShow() { this.load() },
-  async onPullDownRefresh() { try { await this.load() } finally { wx.stopPullDownRefresh() } },
+  onShow() { showBranding(this, true); this.load() },
+  async onPullDownRefresh() {
+    refreshBranding()
+    showBranding(this, true)
+    try { await this.load() } finally { wx.stopPullDownRefresh() }
+  },
   async load() {
     const version = this._version = (this._version || 0) + 1
     const app = await guard(this, 'home')

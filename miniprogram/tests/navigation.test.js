@@ -6,7 +6,7 @@ const { fresh, mockWx, instance, loadPage } = require('./helpers')
 
 beforeEach(() => { fresh(); mockWx() })
 
-test('every registered page shares the mini program entry with a fixed cover', () => {
+test('every registered page shares the mini program entry with the default name and cover', () => {
   const { pages } = require('../app/app.json')
   const imageUrl = '/assets/brand-logo.png'
   assert.ok(fs.existsSync(path.join(__dirname, '../app', imageUrl)))
@@ -14,6 +14,7 @@ test('every registered page shares the mini program entry with a fixed cover', (
     const page = loadPage(route)
     assert.deepEqual(page.onShareAppMessage({ from: 'menu' }), {
       path: '/' + pages[0],
+      title: '小满库存助手',
       imageUrl,
     }, route)
   }

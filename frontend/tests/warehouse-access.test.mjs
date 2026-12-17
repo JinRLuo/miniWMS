@@ -140,10 +140,10 @@ test('history requests and CSV exports send exactly one selected warehouse with 
 const weight = moduleUrl("export const weightUnitKey = Symbol('weight-unit')")
 const appApi = moduleUrl('export const api = (...args) => globalThis.warehouseAccessApi(...args); export class ApiError extends Error {}; export const errorMessage = error => error.message; export const setWarehouse = id => { globalThis.selectedWarehouse = id }')
 const replacements = {
-  './api': appApi, './model': moduleUrl(read('model.ts')), './weight': weight, './features': moduleUrl('export const showTransfers = false'),
+  './api': appApi, './branding': moduleUrl(read('branding.ts'), { './api': appApi }), './model': moduleUrl(read('model.ts')), './weight': weight, './features': moduleUrl('export const showTransfers = false'),
   'lucide-vue-next': import.meta.resolve('lucide-vue-next'),
 }
-for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Warehouses', 'Settings', 'WeChatLogin', 'EmployeeName'])
+for (const name of ['AppSelect', 'DemoWarehouse', 'Dashboard', 'StockForm', 'CatalogView', 'History', 'Reports', 'Users', 'Warehouses', 'BrandingSettings', 'Settings', 'WeChatLogin', 'EmployeeName'])
   replacements['./components/' + name + '.vue'] = stub
 const { default: Workspace } = await import(moduleUrl(compileScript(appDescriptor, { id: 'workspace-access-test' }).content, replacements))
 Workspace.render = () => null
@@ -177,6 +177,7 @@ test('an administrator without warehouses can manage accounts and newly granted 
   let granted = []
   const component = mountWorkspace(t, '/admin/users?warehouse=2', async path => {
     requests.push(path)
+    if (path === '/branding') return { name: '小满库存助手', logoUrl: null }
     if (path === '/auth/me') return { id: 1, displayName: '管理员', role: 'ADMIN', approved: true, employeeNameSet: true }
     if (path === '/warehouses') return granted
     if (path === '/auth/preferences') return { weightUnit: 'JIN' }
@@ -190,7 +191,7 @@ test('an administrator without warehouses can manage accounts and newly granted 
   assert.equal(component.page, 'users')
   assert.equal(component.warehouseAccessLoaded, true)
   assert.equal(component.workspaceReady, false)
-  assert.deepEqual(component.navigation.map(item => item.id), ['warehouses', 'users', 'settings'])
+  assert.deepEqual(component.navigation.map(item => item.id), ['warehouses', 'users', 'branding', 'settings'])
   assert.ok(!requests.includes('/stock/context'))
   granted = [{ id: 1, name: '零食仓库', type: 'GENERAL' }]
   await component.refreshApproval()
@@ -206,6 +207,7 @@ test('retrying a failed refresh after a confirmed stock write only fetches inven
   let refreshFails = false
   const component = mountWorkspace(t, '/admin/operations?warehouse=2', async (path, body) => {
     requests.push({ path, body })
+    if (path === '/branding') return { name: '小满库存助手', logoUrl: null }
     if (path === '/auth/me') return { id: 1, role: 'OPERATOR', approved: true, employeeNameSet: true }
     if (path === '/warehouses') return [{ id: 2, name: '鱼胶仓库', type: 'FISH_MAW' }]
     if (path === '/auth/preferences') return { weightUnit: 'JIN' }

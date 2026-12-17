@@ -89,7 +89,8 @@ test('WeChat launch, in-app path, opaque URL and legacy labels all select the sa
     const url = new URL(options.url)
     assert.equal(url.origin, new URL(require('../app/config').baseUrl).origin)
     let data
-    if (url.pathname.endsWith('/auth/csrf')) data = { token: 'csrf' }
+    if (url.pathname === '/api/branding') data = { name: '小满库存助手', logoUrl: null }
+    else if (url.pathname.endsWith('/auth/csrf')) data = { token: 'csrf' }
     else if (url.pathname.endsWith('/stock/context')) data = { locations: url.searchParams.get('warehouseId') === '1' ? [snack] : [] }
     else if (url.pathname.includes('/slots/resolve/')) {
       lookups.push([options.method, url.pathname, options.data])

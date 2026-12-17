@@ -2,3 +2,4 @@
 .login-description{color:#7b8881;font-size:26rpx;line-height:1.8;margin-bottom:32rpx}
 .brand-icon { background: #fff7ec; overflow: hidden; }
 .brand-icon image { width: 100%; height: 100%; }
+.brand text { min-width: 0; overflow-wrap: anywhere; }

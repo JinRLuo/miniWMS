@@ -1,8 +1,10 @@
+const { getBranding, showBranding, logoFailed } = require('../../utils/branding')
 const { shareAppEntry } = require('../../utils/page')
 Page({
   onShareAppMessage: shareAppEntry,
-  data: { busy: false, error: '' },
-  onShow() { return this.connect() },
+  logoFailed,
+  data: { brand: getBranding(), busy: false, error: '' },
+  onShow() { showBranding(this); return this.connect() },
   async onPullDownRefresh() { try { await this.connect() } finally { wx.stopPullDownRefresh() } },
   async connect() {
     if (this.data.busy) return

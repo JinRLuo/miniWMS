@@ -1,3 +1,4 @@
+const { getBranding } = require('./branding')
 const storageSlotLabels = { FLOOR_STACK: '地堆位', PALLET: '托盘位', SHELF_LAYER: '货架层', GRID_RACK: '格子' }
 function warehouseData(app) {
   const warehouse = app.warehouse || {}
@@ -53,6 +54,7 @@ function openHistory(slotId = '') {
   wx.switchTab({ url: '/pages/history/index' })
 }
 function shareAppEntry() {
-  return { path: '/pages/login/index', imageUrl: '/assets/brand-logo.png' }
+  const brand = getBranding()
+  return { path: '/pages/login/index', title: brand.name, imageUrl: brand.logo }
 }
 module.exports = { guard, warehouseData, openHistory, syncAccess, shareAppEntry }

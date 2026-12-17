@@ -11,7 +11,7 @@ import { showTransfers } from '../features'
 const ScanCamera = defineAsyncComponent(() => import('./ScanCamera.vue'))
 const props = defineProps<{
   slots: Slot[]; products: Product[]; mobile: boolean; initialMode: 'IN' | 'OUT' | 'TRANSFER'; token: string | null; warehouse: Warehouse; initialSlotId?: number | null
-  stockNeedsRefresh?: boolean; checkingStock?: boolean
+  appName: string; stockNeedsRefresh?: boolean; checkingStock?: boolean
 }>()
 const emit = defineEmits<{ saved: []; reload: []; locked: [value: boolean] }>()
 const mode = ref(props.initialMode === 'TRANSFER' && !showTransfers ? 'IN' : props.initialMode)
@@ -125,7 +125,7 @@ async function scan(value: string, destination: boolean) {
     let slot: Slot
     if (wechat) slot = await api<Slot>('/slots/resolve/wechat', { code: raw })
     else if (token) slot = await api<Slot>('/slots/resolve/' + token.toLowerCase())
-    else throw new Error('未识别到小满仓库助手货架二维码')
+    else throw new Error('未识别到「' + props.appName + '」货架二维码')
     if (slot.warehouseId !== props.warehouse.id) throw new Error('该二维码不属于当前仓库，请扫描当前仓库的库位二维码')
     resolved.value = slot
     if (destination) target.value = slot.id

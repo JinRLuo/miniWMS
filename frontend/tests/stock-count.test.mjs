@@ -27,7 +27,7 @@ const slot = { id: 5, productId: 7, quantity: 5, pieceCount: 147, headCount: 33.
 function mount(overrides = {}, warehouse = 'FISH_MAW', props = {}) {
   let form
   const app = renderer.createApp({ render: () => h(StockForm, { ref: value => { form = value }, slots: [{ ...slot, ...overrides }], products: [], mobile: false,
-    initialMode: 'IN', token: null, warehouse: { id: 2, type: warehouse }, initialSlotId: 5, ...props }) })
+    appName: '测试商家', initialMode: 'IN', token: null, warehouse: { id: 2, type: warehouse }, initialSlotId: 5, ...props }) })
   app.mount({})
   return { get form() { return form }, close: () => app.unmount() }
 }

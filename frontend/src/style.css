@@ -33,7 +33,11 @@ svg { flex-shrink: 0; }
 .app-shell { min-height: 100dvh; display: grid; grid-template-columns: 232px minmax(0, 1fr); }
 .sidebar { min-height: 100dvh; position: sticky; top: 0; height: 100dvh; overflow-y: auto; background: var(--sidebar); color: #e5f0ea; display: flex; flex-direction: column; padding: 26px 16px 18px; }
 .brand { display: flex; gap: 11px; align-items: center; min-width: 0; font-size: 21px; font-weight: 760; letter-spacing: -.035em; }
+.brand strong { min-width: 0; overflow-wrap: anywhere; }
 .sidebar .brand { margin: 0 6px 38px; }
+.sidebar .brand > span:last-child { min-width: 0; }
+.sidebar .brand strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.3; }
+.mobile-brand strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand small { display: block; color: #abc6bb; font-weight: 500; letter-spacing: .025em; }
 .brand-icon { display: inline-grid; place-items: center; width: 43px; height: 43px; border-radius: 12px; background: #c2eedc; color: #164b38; flex: none; }
 .brand-logo { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: contain; }

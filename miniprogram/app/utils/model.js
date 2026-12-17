@@ -1,3 +1,4 @@
+const { getBranding } = require('./branding')
 const labels = { IN: '入库', OUT: '出库', TRANSFER_IN: '移库转入', TRANSFER_OUT: '移库转出' }
 const decimal = value => Math.round(Number(value) * 1000) / 1000
 const inputFactor = unit => unit === 'GRAM' ? 500 : unit === 'KILOGRAM' ? 0.5 : 1
@@ -64,7 +65,7 @@ function scanToken(raw) {
   const text = decode(String(raw || '').trim())
   const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
   const match = text.match(new RegExp('(?:^|/m/slot/|[?&](?:token|scene)=)(' + uuid + ')(?:$|[?#&])', 'i'))
-  if (!match) throw new Error('未识别到小满仓库助手库位二维码，请扫描仓库标签')
+  if (!match) throw new Error('未识别到「' + getBranding().name + '」库位二维码，请扫描仓库标签')
   return match[1].toLowerCase()
 }
 function scanTarget(result, path) {

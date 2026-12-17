@@ -19,6 +19,7 @@ class WarehouseAccess implements HandlerInterceptor, WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(this).addPathPatterns("/api/**")
                 .excludePathPatterns("/api/auth/**", "/api/admin/**", "/api/warehouses",
+                        "/api/branding", "/api/branding/logo.png",
                         "/api/slots/resolve/*", "/api/slots/*/qrcode");
     }
 

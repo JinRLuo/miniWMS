@@ -143,7 +143,7 @@ test('StockForm handles mixed weight and count slots in dry goods warehouse with
     { id: 2, shelfCode: 'S01', layerNo: 1, cellNo: 1, code: 'S01-1', productId: 11, productName: '酱油', unit: '瓶', measureType: 'COUNT', quantity: 10, headCount: null, pieceCount: null, active: true, productActive: true },
   ]
   let form
-  const app = renderer.createApp({ render: () => h(StockForm, { ref: v => { form = v }, slots, products: [], mobile: false, initialMode: 'IN', token: null, warehouse: dryWarehouse, initialSlotId: 1 }) })
+  const app = renderer.createApp({ render: () => h(StockForm, { ref: v => { form = v }, slots, products: [], mobile: false, appName: '测试商家', initialMode: 'IN', token: null, warehouse: dryWarehouse, initialSlotId: 1 }) })
   app.mount({})
   try {
     assert.equal(form.isWeight, true)
